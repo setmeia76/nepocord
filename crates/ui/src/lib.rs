@@ -67,6 +67,7 @@ pub mod i18n;
 pub fn debug_channel_creation(state: client_core::State) {
 	channel_menu::debug_creation(state);
 }
+mod ambience;
 mod channel_pill;
 mod formatting;
 mod forum;
@@ -94,6 +95,7 @@ mod rtl;
 mod slash_builtin;
 mod slash_commands;
 mod stickers;
+mod studio;
 mod timestamp_picker;
 /// Synthetic global profile used exclusively by the desktop's offline command adapter.
 #[cfg(any(test, feature = "demo"))]
@@ -707,6 +709,11 @@ pub struct MessagingUi {
 	pub voice_muted: bool,
 	pub voice_deafened: bool,
 	pub voice_processing: model::voice_settings::VoiceProcessing,
+	pub studio: model::studio::Preferences,
+	pub pad_preview: Option<model::studio::Pad>,
+	pub pad_send: Option<(model::Id, model::studio::Pad)>,
+	pub pad_available: Option<model::Id>,
+	pub rpc_summary: Option<String>,
 	pub voice_microphone_quality: model::voice_settings::MicrophoneQuality,
 	pub voice_preview_requested: bool,
 	pub voice_preview_level: Option<f32>,
@@ -1786,6 +1793,7 @@ impl MessagingUi {
 		// Window preferences belong to the application, not the account being cleared.
 		*self = Self {
 			build: self.build,
+			studio: self.studio,
 			voice_fullscreen_request: self.voice_fullscreen_request.take(),
 			// The switcher roster belongs to the device, not to the account being cleared.
 			accounts: std::mem::take(&mut self.accounts),

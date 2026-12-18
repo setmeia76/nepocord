@@ -1,0 +1,387 @@
+//! Studio controls live beside the settings they affect.
+use crate::{MessagingUi, design, i18n::translate as tr};
+use model::{
+	notification_preferences::Sound,
+	studio::{Filter, Motion, Pad, SoundPack},
+};
+
+fn choices<T: Copy + PartialEq>(ui: &mut egui::Ui, selected: &mut T, options: &[(T, &str)]) {
+	ui.horizontal_wrapped(|ui| {
+		ui.spacing_mut().item_spacing = egui::vec2(6., 6.);
+		for &(value, key) in options {
+			if design::button(
+				ui,
+				&tr(key),
+				if *selected == value {
+					design::ButtonKind::Primary
+				} else {
+					design::ButtonKind::Outline
+				},
+			)
+			.clicked()
+			{
+				*selected = value;
+				ui.ctx().request_repaint();
+			}
+		}
+	});
+}
+
+impl MessagingUi {
+	pub(super) fn motion_controls(&mut self, ui: &mut egui::Ui) {
+		design::group(ui, "studio-motion", |ui| {
+			let p = &mut self.studio;
+			choices(
+				ui,
+				&mut p.motion,
+				&[
+					(Motion::Off, "studio-static"),
+					(Motion::Aurora, "studio-aurora"),
+					(Motion::Sunset, "studio-sunset"),
+					(Motion::Prism, "studio-prism"),
+				],
+			);
+			if p.motion != Motion::Off {
+				design::slider_row(ui, "studio-intensity", None, &mut p.intensity, 0..=100, "%");
+				design::slider_row(ui, "studio-cycle", None, &mut p.period, 4..=60, " s");
+				design::switch(
+					ui,
+					"studio-economy",
+					Some("studio-economy-help"),
+					&mut p.economy,
+				);
+			}
+			design::hint(ui, "studio-motion-help");
+		});
+	}
+
+	pub(super) fn filter_controls(&mut self, ui: &mut egui::Ui) {
+		let p = &mut self.studio;
+		choices(
+			ui,
+			&mut p.filter,
+			&[
+				(Filter::Clean, "studio-clean"),
+				(Filter::Robot, "studio-robot"),
+				(Filter::Radio, "studio-radio"),
+				(Filter::Tremolo, "studio-tremolo"),
+				(Filter::Crystal, "studio-crystal"),
+				(Filter::LoFi, "studio-lofi"),
+			],
+		);
+		if p.filter != Filter::Clean {
+			design::slider_row(ui, "studio-mix", None, &mut p.mix, 0..=100, "%");
+			design::hint(ui, "studio-filter-help");
+		}
+	}
+
+	pub(super) fn call_sound_controls(&mut self, ui: &mut egui::Ui) {
+		design::group(ui, "studio-alerts", |ui| {
+			choices(
+				ui,
+				&mut self.studio.pack,
+				&[
+					(SoundPack::Original, "studio-original"),
+					(SoundPack::Glass, "studio-glass"),
+					(SoundPack::Arcade, "studio-arcade"),
+					(SoundPack::Soft, "studio-soft"),
+				],
+			);
+			design::hint(ui, "studio-alerts-help");
+			ui.horizontal_wrapped(|ui| {
+				for (sound, key) in [
+					(Sound::UserJoin, "studio-join"),
+					(Sound::UserLeave, "studio-leave"),
+					(Sound::Mute, "studio-mute"),
+					(Sound::IncomingRing, "studio-ring"),
+				] {
+					if design::button(ui, &tr(key), design::ButtonKind::Outline).clicked() {
+						self.notification_preview = Some(sound);
+						ui.ctx().request_repaint();
+					}
+				}
+			});
+			if !self.notification_sound_status.is_empty() {
+				design::hint(ui, self.notification_sound_status);
+			}
+		});
+	}
+
+	pub(super) fn soundboard(&mut self, ui: &mut egui::Ui) {
+		let selected = ui.make_persistent_id("nepocord-soundboard");
+		let mut pad = ui
+			.data(|d| d.get_temp::<Pad>(selected))
+			.unwrap_or(Pad::Chime);
+		choices(
+			ui,
+			&mut pad,
+			&[
+				(Pad::Chime, "studio-chime"),
+				(Pad::Level, "studio-level"),
+				(Pad::Bounce, "studio-bounce"),
+				(Pad::Drum, "studio-drum"),
+				(Pad::Question, "studio-question"),
+				(Pad::Spark, "studio-spark"),
+			],
+		);
+		ui.data_mut(|d| d.insert_temp(selected, pad));
+		design::slider_row(
+			ui,
+			"studio-pad-volume",
+			None,
+			&mut self.studio.pad_volume,
+			0..=100,
+			"%",
+		);
+		let enabled = self.studio.pad_volume != 0;
+		ui.horizontal_wrapped(|ui| {
+			if ui
+				.add_enabled_ui(enabled, |ui| {
+					design::button(ui, &tr("studio-listen"), design::ButtonKind::Outline)
+				})
+				.inner
+				.clicked()
+			{
+				self.pad_preview = Some(pad);
+				ui.ctx().request_repaint();
+			}
+			if ui
+				.add_enabled_ui(enabled && self.pad_available.is_some(), |ui| {
+					design::button(ui, &tr("studio-send"), design::ButtonKind::Primary)
+				})
+				.inner
+				.clicked()
+			{
+				self.pad_send = self.pad_available.map(|channel| (channel, pad));
+				ui.ctx().request_repaint();
+			}
+		});
+		design::hint(ui, "studio-pad-help");
+	}
+
+	/// Always go through the normal package consent and permission checks.
+	pub(super) fn presence_controls(
+		&mut self,
+		ui: &mut egui::Ui,
+		state: &client_core::State,
+	) -> bool {
+		let id = "custom-rpc";
+		let enabled = self.extensions.panel_action_declared(id, "open");
+		let active = self.rpc_summary.as_deref();
+		let mut manage = false;
+		design::group(ui, "studio-presence", |ui| {
+			let name = active.unwrap_or("Custom Rich Presence");
+			ui.label(design::semibold(ui, name, 16.));
+			design::hint(
+				ui,
+				if !self.share_game_activity {
+					"studio-private"
+				} else if active.is_some() {
+					"studio-requested"
+				} else {
+					"studio-presence-help"
+				},
+			);
+			ui.horizontal_wrapped(|ui| {
+				if enabled {
+					if design::button(ui, &tr("studio-edit"), design::ButtonKind::Primary).clicked()
+					{
+						self.extensions.select_themes(false);
+						self.extensions.open_settings(ui.ctx(), state, id);
+						manage = true;
+					}
+					if active.is_some()
+						&& design::button(ui, &tr("studio-stop"), design::ButtonKind::Outline)
+							.clicked()
+					{
+						self.extensions
+							.invoke_panel(ui.ctx(), state, id.into(), "stop".into());
+					}
+				} else if design::button(ui, &tr("studio-enable"), design::ButtonKind::Primary)
+					.clicked()
+				{
+					self.extensions.select_themes(false);
+					self.extensions.open_details(id);
+					manage = true;
+				}
+			});
+			design::hint(ui, "studio-presence-id");
+		});
+		manage
+	}
+}
+
+// Discord hosts the embedded runtime. Keep the chooser native and pass only an official
+// public activity URL to the OS. No tokens, referrer, user IDs or one-time invites.
+const ACTIVITIES: [(&str, u64); 6] = [
+	("Watch Together", 880218394199220334),
+	("Chess in the Park", 832012774040141894),
+	("Blazing 8s", 832025144389533716),
+	("Putt Party", 945737671223947305),
+	("Sketch Heads", 902271654783242291),
+	("Bobble League", 947957217959759964),
+];
+
+fn activity_url(id: u64) -> String {
+	format!("https://discord.com/activities/{id}")
+}
+
+pub(super) fn activities(ui: &mut egui::Ui, state: &client_core::State) {
+	use crate::icons::{self, Icon};
+	design::hint(ui, "studio-activities-help");
+	for &(name, id) in &ACTIVITIES {
+		ui.push_id(id, |ui| {
+			ui.horizontal(|ui| {
+				let color = design::palette(ui).accent;
+				icons::inline(
+					ui,
+					if name == "Watch Together" {
+						Icon::YouTube
+					} else {
+						Icon::GameController
+					},
+					20.,
+					color,
+				);
+				if ui
+					.add_sized([ui.available_width() - 38., 34.], egui::Button::new(name))
+					.on_hover_text(tr("studio-open"))
+					.clicked()
+				{
+					ui.ctx().open_url(egui::OpenUrl::new_tab(activity_url(id)));
+				}
+				if icons::button(ui, Icon::Copy, 28., &tr("studio-copy")).clicked() {
+					ui.ctx().copy_text(activity_url(id));
+				}
+			})
+		});
+	}
+	if let Some(call) = &state.voice.active
+		&& !state.demo
+	{
+		ui.separator();
+		let guild = call.guild.map_or_else(|| "@me".into(), |id| id.to_string());
+		if design::full_width_button(ui, "studio-channel", design::ButtonKind::Outline).clicked() {
+			ui.ctx().open_url(egui::OpenUrl::new_tab(format!(
+				"https://discord.com/channels/{guild}/{}",
+				call.channel
+			)));
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	#[test]
+	fn activity_links_are_public_and_unique() {
+		let mut seen = std::collections::BTreeSet::new();
+		for (_, id) in ACTIVITIES {
+			let link = activity_url(id);
+			let parsed = url::Url::parse(&link).unwrap();
+			assert_eq!(parsed.origin().ascii_serialization(), "https://discord.com");
+			assert_eq!(parsed.path(), format!("/activities/{id}"));
+			assert!(parsed.query().is_none() && seen.insert(id));
+		}
+	}
+	#[test]
+	fn signout_discards_live_controls_but_preserves_device_choices() {
+		let mut view = MessagingUi::default();
+		view.studio.motion = Motion::Sunset;
+		view.pad_available = Some(model::Id(10));
+		view.pad_send = Some((model::Id(10), Pad::Spark));
+		view.rpc_summary = Some("example".into());
+		view.clear();
+		assert_eq!(view.studio.motion, Motion::Sunset);
+		assert!(
+			view.pad_available.is_none() && view.pad_send.is_none() && view.rpc_summary.is_none()
+		);
+	}
+
+	fn click_label(
+		ctx: &egui::Context,
+		width: f32,
+		label: &str,
+		mut draw: impl FnMut(&mut egui::Ui),
+	) -> Vec<egui::OutputCommand> {
+		let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 650.));
+		let mut frame = |events| {
+			ctx.run_ui(
+				egui::RawInput {
+					screen_rect: Some(area),
+					events,
+					..Default::default()
+				},
+				|ui| draw(ui),
+			)
+		};
+		let output = frame(vec![]);
+		let bounds = output
+			.shapes
+			.iter()
+			.find_map(|shape| match &shape.shape {
+				egui::Shape::Text(text) if text.galley.job.text == label => {
+					Some(text.galley.rect.translate(text.pos.to_vec2()))
+				}
+				_ => None,
+			})
+			.unwrap_or_else(|| panic!("absent label {label}"));
+		output.drop_without_applying_deltas();
+		assert!(
+			area.contains_rect(bounds),
+			"{label}: {bounds:?} outside {area:?}"
+		);
+		let pos = bounds.center();
+		let mut commands = vec![];
+		for pressed in [true, false] {
+			let mut output = frame(vec![
+				egui::Event::PointerMoved(pos),
+				egui::Event::PointerButton {
+					pos,
+					button: egui::PointerButton::Primary,
+					pressed,
+					modifiers: egui::Modifiers::NONE,
+				},
+			]);
+			commands.append(&mut output.platform_output.commands);
+			output.drop_without_applying_deltas();
+		}
+		commands
+	}
+
+	#[test]
+	fn preview_and_send_are_separate_even_in_a_call_popup() {
+		for width in [282., 708.] {
+			let ctx = egui::Context::default();
+			design::apply(&ctx);
+			let mut view = MessagingUi::default();
+			let channel = model::Id(34);
+			click_label(&ctx, width, &tr("studio-send"), |ui| view.soundboard(ui));
+			assert_eq!(view.pad_send, None);
+			view.pad_available = Some(channel);
+			click_label(&ctx, width, &tr("studio-spark"), |ui| view.soundboard(ui));
+			click_label(&ctx, width, &tr("studio-listen"), |ui| view.soundboard(ui));
+			assert_eq!(view.pad_preview.take(), Some(Pad::Spark));
+			assert_eq!(view.pad_send, None);
+			click_label(&ctx, width, &tr("studio-send"), |ui| view.soundboard(ui));
+			assert_eq!(view.pad_send.take(), Some((channel, Pad::Spark)));
+			assert_eq!(view.pad_preview, None);
+			view.studio.pad_volume = 0;
+			click_label(&ctx, width, &tr("studio-send"), |ui| view.soundboard(ui));
+			assert_eq!(view.pad_send, None);
+		}
+	}
+
+	#[test]
+	fn clicking_an_activity_only_requests_the_public_url() {
+		let state = test_support::chat_demo_state();
+		let ctx = egui::Context::default();
+		design::apply(&ctx);
+		for (name, id) in ACTIVITIES {
+			let commands = click_label(&ctx, 302., name, |ui| activities(ui, &state));
+			assert!(
+				matches!(&commands[..], [egui::OutputCommand::OpenUrl(link)] if link.url == activity_url(id))
+			);
+		}
+	}
+}

@@ -3838,6 +3838,10 @@ impl Desktop {
 		self.messaging.discord_activity_sharing_busy = false;
 		self.messaging.discord_activity_sharing_retry = false;
 		let sharing_request = self.messaging.discord_activity_sharing_request.take();
+		let name = self.extensions.rich_presence().map(|p| p.name.as_str());
+		if self.messaging.rpc_summary.as_deref() != name {
+			self.messaging.rpc_summary = name.map(str::to_owned);
+		}
 		let mut own_activity = None;
 		self.messaging.game_activity_status = self.game_activity.status();
 		if let Some(connection) = &self.connection {
@@ -7288,6 +7292,7 @@ impl eframe::App for Desktop {
 			sign_in::SIGN_IN_HEADER_HEIGHT
 		};
 		self.messaging.sync_guild_theme(&ctx, &self.state);
+		ui::design::animate(&ctx, self.messaging.studio);
 		self.tray_window.ui(&ctx);
 		// Change native hints before drawing, so the clear color and panel alpha
 		// agree for the whole frame. OS calls happen only when an effect changes.

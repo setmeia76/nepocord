@@ -1772,7 +1772,13 @@ impl ExtensionUi {
 				.join(" · ")
 		})
 	}
-	fn invoke_panel(&mut self, ctx: &egui::Context, state: &State, id: String, action: String) {
+	pub(crate) fn invoke_panel(
+		&mut self,
+		ctx: &egui::Context,
+		state: &State,
+		id: String,
+		action: String,
+	) {
 		if !self.panel_action_declared(&id, &action) {
 			return;
 		}

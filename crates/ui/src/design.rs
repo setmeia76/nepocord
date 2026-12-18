@@ -977,8 +977,10 @@ fn resolved_colors(dark: bool, variant: Variant) -> Palette {
 		customize(palette, primary_color())
 	}
 }
+pub use crate::ambience::animate;
 pub fn colors(dark: bool, variant: Variant) -> Palette {
 	let mut palette = resolved_colors(dark, variant);
+	crate::ambience::reveal(&mut palette);
 	let (enabled, transparency, _) = window_effects();
 	if enabled && transparency > 0 {
 		let alpha = 100 - u16::from(transparency);
@@ -1149,7 +1151,7 @@ pub fn paint_backdrop(ctx: &egui::Context) {
 	let dark = ctx.theme() == egui::Theme::Dark;
 	let palette = colors(dark, variant());
 	let has_image = BACKGROUND_IMAGE.with(|image| image.borrow().is_some());
-	if palette.backdrop.is_none() && !has_image {
+	if palette.backdrop.is_none() && !has_image && !crate::ambience::enabled() {
 		return;
 	}
 	let [top, bottom] = palette.backdrop.unwrap_or_else(|| {
@@ -1161,19 +1163,22 @@ pub fn paint_backdrop(ctx: &egui::Context) {
 		[base; 2]
 	});
 	let rect = ctx.content_rect();
-	let mut mesh = egui::Mesh::default();
-	let mid = Color32::from_rgba_premultiplied(
-		((top.r() as u16 + bottom.r() as u16) / 2) as u8,
-		((top.g() as u16 + bottom.g() as u16) / 2) as u8,
-		((top.b() as u16 + bottom.b() as u16) / 2) as u8,
-		((top.a() as u16 + bottom.a() as u16) / 2) as u8,
-	);
-	mesh.colored_vertex(rect.left_top(), top);
-	mesh.colored_vertex(rect.right_top(), mid);
-	mesh.colored_vertex(rect.right_bottom(), bottom);
-	mesh.colored_vertex(rect.left_bottom(), mid);
-	mesh.add_triangle(0, 1, 2);
-	mesh.add_triangle(0, 2, 3);
+	let mesh = crate::ambience::animated_mesh(rect, top).unwrap_or_else(|| {
+		let mut mesh = egui::Mesh::default();
+		let mid = Color32::from_rgba_premultiplied(
+			((top.r() as u16 + bottom.r() as u16) / 2) as u8,
+			((top.g() as u16 + bottom.g() as u16) / 2) as u8,
+			((top.b() as u16 + bottom.b() as u16) / 2) as u8,
+			((top.a() as u16 + bottom.a() as u16) / 2) as u8,
+		);
+		mesh.colored_vertex(rect.left_top(), top);
+		mesh.colored_vertex(rect.right_top(), mid);
+		mesh.colored_vertex(rect.right_bottom(), bottom);
+		mesh.colored_vertex(rect.left_bottom(), mid);
+		mesh.add_triangle(0, 1, 2);
+		mesh.add_triangle(0, 2, 3);
+		mesh
+	});
 	ctx.layer_painter(egui::LayerId::background())
 		.add(egui::Shape::mesh(mesh));
 	BACKGROUND_IMAGE.with(|image| {

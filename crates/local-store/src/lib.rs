@@ -91,6 +91,7 @@ pub const MAX_APP_PREFERENCES_BYTES: usize = 16384;
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct AppPreferences {
+	pub studio: model::studio::Preferences,
 	pub window_geometry: Option<WindowGeometry>,
 	/// `None` follows the operating-system locale; otherwise this is a bounded BCP 47 tag.
 	pub language: Option<String>,
@@ -236,6 +237,7 @@ impl Default for AppPreferences {
 			blur: 50,
 			voice_noise_suppression: true,
 			voice_processing: Some(model::voice_settings::VoiceProcessing::default()),
+			studio: Default::default(),
 			voice_microphone_quality: Default::default(),
 			voice_push_to_talk: false,
 			confirm_call_switch: true,
@@ -284,6 +286,7 @@ impl AppPreferences {
 			})
 			&& self.transparency <= 100
 			&& self.blur <= 100
+			&& self.studio.valid()
 			&& self.input_percent <= 200
 			&& self.output_percent <= 200
 			&& self
@@ -2524,6 +2527,22 @@ mod tests {
 			);
 		}
 		std::fs::remove_dir_all(root).unwrap();
+	}
+	#[test]
+	fn studio_migrates_legacy_defaults_and_rejects_invalid_choices() {
+		use model::studio::{Filter, Motion, Preferences, SoundPack};
+		let store = LocalStore::initialize(Connection::open_in_memory().unwrap()).unwrap();
+		let mut settings: AppPreferences = serde_json::from_str("{}").unwrap();
+		assert_eq!(settings.studio, Preferences::default());
+		settings.studio.motion = Motion::Prism;
+		settings.studio.pack = SoundPack::Glass;
+		settings.studio.filter = Filter::Radio;
+		settings.studio.mix = 93;
+		store.save_app_preferences(&settings).unwrap();
+		let saved = settings.studio;
+		settings.studio.pad_volume = 101;
+		assert!(store.save_app_preferences(&settings).is_err());
+		assert_eq!(store.app_preferences().unwrap().studio, saved);
 	}
 	#[test]
 	fn app_preferences_round_trip_and_reject_invalid_replacement() {

@@ -122,6 +122,10 @@ pub struct Starter {
 
 pub(crate) fn starters() -> Result<Vec<Starter>, String> {
 	let packages: &[(&'static [u8], &'static str)] = &[
+		(
+			include_bytes!("../../../extensions/plugins/packages/custom-rpc.serein-extension"),
+			"Configure your activity, artwork, links and timer. Preview before applying.",
+		),
 		#[cfg(any(test, feature = "demo"))]
 		(
 			include_bytes!(
@@ -224,14 +228,14 @@ pub(crate) fn starters() -> Result<Vec<Starter>, String> {
 #[cfg(feature = "demo")]
 pub fn demo_check_examples() -> Result<bool, String> {
 	let starters = starters()?;
-	if starters.len() != 14
+	if starters.len() != 15
 		|| starters
 			.iter()
 			.filter(|entry| entry.theme.is_some())
 			.count()
 			!= 9
 	{
-		return Err("Expected five starter plugins and nine themes".into());
+		return Err("Expected six starter plugins and nine themes".into());
 	}
 	let gate = Gate {
 		epoch: 0,
@@ -271,6 +275,7 @@ pub fn demo_check_examples() -> Result<bool, String> {
 			let tweak = |tweak| summary.interface_tweaks == [tweak];
 			let ok = match manifest.id.as_str() {
 				"message-delete-protector" => summary.preserve_deleted_messages,
+				"custom-rpc" => manifest.capabilities.contains(&Capability::RichPresence),
 				"clear-urls" => tweak(extensions::InterfaceTweak::CleanOutgoingLinks),
 				"copy-emoji-markdown" => tweak(extensions::InterfaceTweak::CopyEmojiMarkup),
 				"anonymise-file-names" => tweak(extensions::InterfaceTweak::AnonymousUploadNames),

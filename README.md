@@ -12,8 +12,8 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 ## Instalar
 
-1. Na [página de versões](https://github.com/setmeia76/nepocord/releases), prefira `Nepocord-Rust-0.1.0-Windows-x64.msi`. O pacote `Nepocord-Rust-0.1.0-Windows-x64-Setup.exe` é uma alternativa com assistente em português. Escolha apenas um formato. Para trocar de formato, desinstale o anterior primeiro.
-2. Compare o SHA-256 com a linha correspondente em `SHA256SUMS.txt`. No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.1.0-Windows-x64.msi -Algorithm SHA256`. Esta compilação de avaliação não tem assinatura Authenticode. O Windows pode mostrar um aviso de editor desconhecido.
+1. Quando a prévia estiver na [página de versões](https://github.com/setmeia76/nepocord/releases), prefira `Nepocord-Rust-0.2.0-Windows-x64.msi`. O pacote `Nepocord-Rust-0.2.0-Windows-x64-Setup.exe` é uma alternativa com assistente em português. Escolha apenas um formato. Para trocar de formato, desinstale o anterior primeiro.
+2. Compare o SHA-256 com a linha correspondente em `SHA256SUMS.txt`. No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.2.0-Windows-x64.msi -Algorithm SHA256`. Esta compilação de avaliação não tem assinatura Authenticode. O Windows pode mostrar um aviso de editor desconhecido.
 3. Encerre outras instâncias do Nepocord e execute o instalador. Ele instala apenas para o usuário atual em `%LOCALAPPDATA%\Programs\Nepocord Rust Edition` e cria um atalho no menu Iniciar.
 4. Abra o Nepocord e escolha o método de login. A interface de conversa roda nativamente. Uma janela temporária do sistema pode ser necessária para login ou verificação, incluindo CAPTCHA. Mantenha o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
 
@@ -35,9 +35,37 @@ Clique com o botão direito no ícone do servidor e escolha **Adicionar aos favo
 
 Em **Configurações → Aparência**, escolha entre dez paletas. **Nepocord** traz azul-marinho e rosa, **Aurora** combina petróleo e menta e **Amora** usa roxo e lavanda. As três são escuras. Para seguir os modos claro e escuro do Windows, use a paleta **Serein**. Também é possível ajustar cor primária, fonte, tamanho de texto e efeitos de janela.
 
+Em **Aparência → Temas animados**, experimente Aurora, Pôr do sol ou Prisma. Ajuste a intensidade e a duração do ciclo de 4 a 60 segundos. O modo econômico pede uma atualização a cada 100 ms. O movimento pausa quando a janela perde o foco. A opção inicial é Estático.
+
 Em **Configurações → Temas**, use o criador, importe ou exporte pacotes. Um tema externo ativo tem prioridade sobre as paletas por servidor. Para voltar à troca automática, selecione uma paleta interna em Aparência. Nas mensagens diretas e no editor de aparência vale a configuração geral.
 
 Experimente o [Equinócio](examples/temas/equinocio.serein-extension), um arquivo de exemplo editável com cores claras e escuras. Salve o arquivo original e importe em Temas. O formato compatível com Serein preserva a extensão `.serein-extension`. A [referência do formato](docs/theme-api.md) descreve cores, imagens, espaçamento e bordas. Instale extensões apenas de fontes de confiança e revise as permissões.
+
+| Prisma em uma conversa | Ajustes de animação |
+| --- | --- |
+| ![Fundo Prisma atrás do chat](docs/prisma.png) | ![Intensidade, duração e modo econômico](docs/movimento.png) |
+
+## Atividade e jogos
+
+Em **Configurações → Atividade e jogos**, revise o compartilhamento e a lista de jogos detectados. Para criar uma atividade própria, selecione **Ver extensão e permissões**, revise as permissões de presença e armazenamento de **Custom Rich Presence** e habilite a extensão incluída. Abra **Editar atividade**, use o ID de um aplicativo seu do [portal do Discord](https://discord.com/developers/applications), preencha o texto e confira em **Preview**. Use **Apply presence** para solicitar a exibição e **Parar atividade** para removê-la. A privacidade da conta e o compartilhamento precisam permitir a exibição. O editor da extensão está em inglês.
+
+Dentro de uma chamada, clique no botão de atividades. Também é possível abrir o catálogo em **Atividade e jogos**. Há atalhos para Watch Together, Chess in the Park, Blazing 8s, Putt Party, Sketch Heads e Bobble League. O botão de copiar guarda o link público da atividade na área de transferência.
+
+Os jogos rodam **no Discord oficial**. O Nepocord abre o [link da atividade](https://docs.discord.com/developers/activities/development-guides/growth-and-referrals) no navegador. Entre na conta se solicitado e selecione a chamada no Discord. A disponibilidade depende da atividade, da conta e das permissões do canal. O atalho não cria convites nem envia mensagens. Se o Discord assumir a chamada, use os controles de voz dele. Os efeitos do Nepocord só processam áudio transmitido por este cliente.
+
+## Voz e sons
+
+Em **Configurações → Voz e Vídeo**, use fones e o teste de microfone para ouvir antes de entrar na chamada.
+
+- **Efeitos de voz** permite escolher Robô, Rádio, Trêmolo, Cristal ou Lo-fi e regular a intensidade. Escolha Natural para desativar. A seta do microfone também abre os controles.
+- **Mesa de sons** tem seis efeitos curtos e volume próprio. **Ouvir só aqui** reproduz uma amostra local. **Tocar na call** mistura o som ao áudio enviado pelo microfone. É preciso estar na chamada, ter permissão para falar e manter o microfone aberto. Se usar aperte para falar, mantenha a tecla pressionada. Silenciar interrompe o efeito.
+- **Sons locais da chamada** muda os alertas de entrada, saída, toque e outros eventos. Compare Original, Vidro, Arcade e Suave. Em **Notificações**, ajuste o volume e os eventos habilitados.
+
+As escolhas de som, filtro e animação ficam salvas neste dispositivo. O processamento do filtro é local e não cria gravações.
+
+| Controles de voz | Atalhos de atividades |
+| --- | --- |
+| ![Filtros, mesa de sons e pacotes de alertas](docs/voz.png) | ![Atividades na tela Atividade e jogos](docs/atividade.png) |
 
 ## Conversas e dados
 
@@ -51,6 +79,8 @@ Use Git, Rustup, Visual Studio Build Tools com C++ para desktop e Windows SDK, C
 
 ```powershell
 cargo test --locked -p model -p local-store -p ui --lib --no-fail-fast
+cargo test --locked -p discord-voice --lib audio::studio::tests
+cargo test --locked -p extensions --test sandbox
 cargo xtask package
 ```
 

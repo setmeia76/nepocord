@@ -31,6 +31,10 @@ jobs:
           cargo --version
       - name: Testar preferências, armazenamento e interface
         run: cargo test --locked -p model -p local-store -p ui --lib --no-fail-fast
+      - name: Testar os efeitos de voz
+        run: cargo test --locked -p discord-voice --lib audio::studio::tests
+      - name: Testar a extensão de atividade
+        run: cargo test --locked -p extensions --test sandbox
       - name: Compilar o cliente e gerar o instalador
         run: cargo xtask package
       - name: Validar instalação e remoção em um usuário limpo

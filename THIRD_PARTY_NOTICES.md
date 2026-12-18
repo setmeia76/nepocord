@@ -7,6 +7,12 @@ branding, local server favorites, settings, packaging and updates. The following
 upstream notices identify original sources, including components for other platforms.
 The original extension package format and upstream component names are preserved.
 
+The desktop binary includes the unmodified Custom Rich Presence 1.0.0 extension
+by Serein contributors under the MIT option (MIT OR Apache-2.0). See LICENSE-MIT,
+the source under `extensions/plugins/custom-rpc` and the original package at
+`extensions/plugins/packages/custom-rpc.serein-extension`. The Discord activity
+launcher points to public Discord URLs. The games and their assets are not bundled.
+
 
 Discord Lottie sticker previews use **rasterlottie 0.2.2** (MIT OR Apache-2.0)
 with default features disabled. Serein uses the MIT option; its unmodified MIT

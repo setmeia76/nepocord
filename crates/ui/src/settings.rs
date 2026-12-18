@@ -156,7 +156,7 @@ impl Page {
 				"network bypass proxy socks socks5 socks5h http https authentication password goodbyedpi dpi sni fragmentation cloudflare warp doh dns environment system"
 			}
 			Self::Appearance => {
-				"appearance customization font typography import ttf otf primary accent hex window effects transparency blur gradient names cosmetics decorations theme dark light system mode zoom scale layout sidebar width people members member list reset colour color preset"
+				"animado movimento animação animated motion appearance customization font typography import ttf otf primary accent hex window effects transparency blur gradient names cosmetics decorations theme dark light system mode zoom scale layout sidebar width people members member list reset colour color preset"
 			}
 			Self::Chat => {
 				"chat messages media reading animate animated gifs autoplay hide image links spoiler spoilers blur blurred reveal confirm confirmation external browser smooth scrolling scroll speed motion trackpad wheel hidden channels channel list reset emoji emojis nitro fake suggestions autocomplete locked emoticons chat box automatically convert timestamps clock times replace find unindent code blocks usernames device indicator authors"
@@ -168,10 +168,10 @@ impl Page {
 				"notifications desktop system alerts overview sounds badges message ring idle away afk timeout lock locked phone mobile push"
 			}
 			Self::Activity => {
-				"game activity playing osu status presence sharing registered games added current game detection detected process program executable rename wrong add hide last played"
+				"atividades presença atividade rich presence rpc extensão game activity playing osu status presence sharing registered games added current game detection detected process program executable rename wrong add hide last played"
 			}
 			Self::Voice => {
-				"voice video camera preview audio microphone speakers devices volume gain noise suppression push to talk confirm switch switching calls call leave join"
+				"efeitos voz sons chamada mesa soundboard effects filter robot voice video camera preview audio microphone speakers devices volume gain noise suppression push to talk confirm switch switching calls call leave join"
 			}
 			Self::LanguageTime => {
 				"language time clock 12 hour 24 hour am pm format locale translation"
@@ -1339,6 +1339,7 @@ impl MessagingUi {
 		));
 		theme_preference_cards(ui);
 		self.colour_preset_settings(ui);
+		self.motion_controls(ui);
 		self.custom_font.show(ui);
 		design::group(ui, "settings-text-sizes", |ui| {
 			for (index, (label, size)) in [
@@ -1727,6 +1728,11 @@ impl MessagingUi {
 	}
 
 	fn activity_settings(&mut self, ui: &mut egui::Ui, state: &State) {
+		if self.presence_controls(ui, state) {
+			self.settings.query.clear();
+			self.settings.page = Page::Extensions;
+			ui.ctx().request_repaint();
+		}
 		design::card(ui, |ui| {
 			design::switch(
 				ui,
@@ -1773,6 +1779,9 @@ impl MessagingUi {
 			});
 		});
 		ui.add_space(24.0);
+		design::group(ui, "studio-activities", |ui| {
+			crate::studio::activities(ui, state)
+		});
 		self.registered_games_settings(ui, state.demo);
 	}
 

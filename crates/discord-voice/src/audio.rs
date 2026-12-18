@@ -3,6 +3,7 @@
 use crate::Frame;
 use crate::diagnostics::{CaptureError, CaptureEvent, Metrics, Scope, Stage};
 mod echo;
+mod studio;
 use model::voice_settings::{NoiseSuppression, Processing, VoiceProcessing};
 #[cfg(target_os = "macos")]
 mod permission_macos;
@@ -72,6 +73,7 @@ pub struct Gate {
 	/// Bumped when the speaker gate changes; only playback drops queued audio.
 	playback_generation: AtomicU64,
 	input_enabled: AtomicBool,
+	studio: studio::Controls,
 	input_gain: AtomicU16,
 	output_gain: AtomicU16,
 	echo_reset: AtomicBool,
@@ -102,6 +104,7 @@ impl Default for Gate {
 			capture_generation: AtomicU64::new(0),
 			playback_generation: AtomicU64::new(0),
 			input_enabled: AtomicBool::new(true),
+			studio: studio::Controls::default(),
 			input_gain: AtomicU16::new(100),
 			output_gain: AtomicU16::new(100),
 			echo_reset: AtomicBool::new(false),
@@ -214,6 +217,7 @@ impl Audio {
 				let mut metrics = Metrics::new(Scope::Audio);
 				let mut streams: Option<(u64, Streams)> = None;
 				let mut echo = echo::Echo::new();
+				let mut studio = studio::Processor::default();
 				// Calls apply speaker volume in the transport; the microphone test applies it here.
 				let mut preview_gain = crate::limiter::Ramp::default();
 				let mut preview_limiter = crate::limiter::Limiter::default();
@@ -429,6 +433,8 @@ impl Audio {
 					let mut drops = 0;
 					let mut noise_frames = 0;
 					if reset {
+						studio = studio::Processor::default();
+						worker_gate.studio.cancel();
 						echo.reset();
 						preview_gain.reset();
 						preview_limiter.reset();
@@ -474,6 +480,7 @@ impl Audio {
 						}
 					}
 					for _ in 0..8 {
+						let generation = worker_gate.capture_generation.load(Ordering::Acquire);
 						let Ok(mut frame) = active.input.pop() else {
 							break;
 						};
@@ -504,6 +511,18 @@ impl Audio {
 								let audible = active
 									.input_gate
 									.apply(&mut frame, processing.sensitivity_db);
+								let audible = studio.process(
+									&mut frame,
+									&worker_gate.studio,
+									generation,
+									audible,
+								);
+								if !worker_gate.capture()
+									|| worker_gate.capture_generation.load(Ordering::Acquire)
+										!= generation
+								{
+									continue;
+								}
 								if preview {
 									let mut heard = frame;
 									let gain =
@@ -648,6 +667,18 @@ impl Audio {
 		}
 		if self.gate.deafened.swap(deafened, Ordering::AcqRel) != deafened {
 			self.gate.playback_generation.fetch_add(1, Ordering::AcqRel);
+		}
+	}
+	pub fn set_studio(&self, settings: model::studio::Preferences) {
+		self.gate.studio.select(settings);
+	}
+	pub fn can_play_pad(&self) -> bool {
+		self.gate.capture() && !self.gate.echo_reset.load(Ordering::Acquire)
+	}
+	pub fn play_pad(&self, pad: model::studio::Pad) {
+		let generation = self.gate.capture_generation.load(Ordering::Acquire);
+		if self.can_play_pad() {
+			self.gate.studio.play(pad, generation);
 		}
 	}
 	/// Changes are coalesced and applied on the worker, never in device callbacks. The interface

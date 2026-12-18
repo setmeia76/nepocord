@@ -4242,6 +4242,14 @@ impl MessagingUi {
 					.color(colors.warning),
 			);
 		}
+		if input && !demo {
+			ui.separator();
+			egui::CollapsingHeader::new(crate::i18n::translate("studio-filter"))
+				.show(ui, |ui| self.filter_controls(ui));
+			egui::CollapsingHeader::new(crate::i18n::translate("studio-pads"))
+				.default_open(active)
+				.show(ui, |ui| self.soundboard(ui));
+		}
 		if active
 			&& !input
 			&& let Some(code) = &self.voice_privacy_code
@@ -4383,6 +4391,9 @@ impl MessagingUi {
 						self.microphone_preview_controls(ui, active);
 					},
 				);
+				design::group(ui, "studio-filter", |ui| self.filter_controls(ui));
+				design::group(ui, "studio-pads", |ui| self.soundboard(ui));
+				self.call_sound_controls(ui);
 				design::group(
 					ui,
 					&crate::i18n::translate("voice-voice-settings-content-voice-processing"),
@@ -6043,7 +6054,7 @@ impl MessagingUi {
 				let mut share_clicked = false;
 				ui.horizontal(|ui| {
 					ui.spacing_mut().item_spacing.x = 8.0;
-					let width = ((ui.available_width() - 3.0 * 8.0 - 24.0) / 3.0).max(24.0);
+					let width = ((ui.available_width() - 4.0 * 8.0 - 24.0) / 4.0).max(24.0);
 					camera_clicked = card_action(
 						ui,
 						width,
@@ -6109,6 +6120,31 @@ impl MessagingUi {
 						},
 					)
 					.clicked();
+					let activities = card_action(
+						ui,
+						width,
+						crate::icons::Icon::Activities,
+						true,
+						false,
+						"studio-activities",
+						"studio-activities",
+					);
+					egui::Popup::from_toggle_button_response(&activities)
+						.align(egui::RectAlign::TOP_START)
+						.gap(8.)
+						.close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+						.show(|ui| {
+							ui.set_width(302.);
+							ui.label(design::semibold(ui, crate::i18n::translate("studio-activities"), 16.));
+							egui::ScrollArea::vertical()
+								.max_height((ui.ctx().content_rect().height() - 180.).clamp(140., 480.))
+								.show(ui, |ui| {
+									crate::studio::activities(ui, state);
+									ui.separator();
+									egui::CollapsingHeader::new(crate::i18n::translate("studio-pads"))
+										.show(ui, |ui| self.soundboard(ui));
+								});
+						});
 					if card_action(
 						ui,
 						width,

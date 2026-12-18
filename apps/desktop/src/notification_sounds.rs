@@ -1,6 +1,63 @@
 //! One bounded, lazy audio worker. Bundled cues never interrupt attachment playback.
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use model::notification_preferences::Sound;
+use model::{
+	notification_preferences::Sound,
+	studio::{Pad, SoundPack, tone},
+};
+
+#[derive(Clone, Copy)]
+enum Clip {
+	Cue(Sound, SoundPack),
+	Pad(Pad),
+}
+impl Clip {
+	fn render(self, rate: u32, current: &impl Fn() -> bool) -> Result<Vec<[f32; 2]>, ()> {
+		if !(8000..=192000).contains(&rate) || !current() {
+			return Err(());
+		}
+		let (notes, pack, repeats) = match self {
+			Self::Pad(pad) => (pad.notes(), SoundPack::Original, 1),
+			Self::Cue(sound, pack) => {
+				if pack == SoundPack::Original
+					|| matches!(sound, Sound::Message | Sound::CurrentChannel)
+				{
+					return samples(sound, rate, current);
+				}
+				let notes = match sound {
+					Sound::IncomingRing => [659., 880., 988., 880.],
+					Sound::OutgoingRing => [440., 554., 440., 0.],
+					Sound::UserJoin => [523., 659., 784., 0.],
+					Sound::UserLeave => [784., 659., 523., 0.],
+					Sound::Mute => [392., 262., 0., 0.],
+					Sound::Unmute => [262., 392., 0., 0.],
+					Sound::Deafen => [330., 220., 165., 0.],
+					Sound::Undeafen => [165., 220., 330., 0.],
+					Sound::PttStart => [698., 0., 0., 0.],
+					Sound::PttStop => [440., 0., 0., 0.],
+					Sound::ScreenShareOn => [494., 659., 988., 0.],
+					Sound::ScreenShareOff => [988., 659., 494., 0.],
+					Sound::CameraOn => [740., 988., 0., 0.],
+					Sound::ViewerJoin => [880., 1047., 0., 0.],
+					Sound::Message | Sound::CurrentChannel => unreachable!(),
+				};
+				(
+					notes,
+					pack,
+					if matches!(sound, Sound::IncomingRing | Sound::OutgoingRing) {
+						3
+					} else {
+						1
+					},
+				)
+			}
+		};
+		let rate = rate as usize;
+		let frames = (repeats - 1) * rate + rate / 2;
+		Ok((0..frames)
+			.map(|i| [tone(pack, notes, i % rate, rate); 2])
+			.collect())
+	}
+}
 use std::{
 	io::Cursor,
 	sync::{
@@ -17,7 +74,8 @@ pub const OUTGOING_RING_INTERVAL: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
 pub struct Sounds {
-	send: Option<SyncSender<(u64, Sound, u8)>>,
+	pub pack: SoundPack,
+	send: Option<SyncSender<(u64, Clip, u8)>>,
 	generation: Arc<AtomicU64>,
 	status: Arc<AtomicU8>,
 }
@@ -42,8 +100,14 @@ impl Sounds {
 		self.status.store(0, Ordering::Release);
 	}
 	pub fn play(&mut self, sound: Sound, volume: u8, ctx: &eframe::egui::Context) {
+		self.play_clip(Clip::Cue(sound, self.pack), volume, ctx);
+	}
+	pub fn preview_pad(&mut self, pad: Pad, volume: u8, ctx: &eframe::egui::Context) {
+		self.play_clip(Clip::Pad(pad), volume, ctx);
+	}
+	fn play_clip(&mut self, sound: Clip, volume: u8, ctx: &eframe::egui::Context) {
 		if self.send.is_none() {
-			let (send, receive) = mpsc::sync_channel::<(u64, Sound, u8)>(1);
+			let (send, receive) = mpsc::sync_channel::<(u64, Clip, u8)>(1);
 			let generation = self.generation.clone();
 			let status = self.status.clone();
 			let context = ctx.clone();
@@ -193,7 +257,7 @@ fn samples(sound: Sound, rate: u32, current: &impl Fn() -> bool) -> Result<Vec<[
 		.collect())
 }
 fn open(
-	sound: Sound,
+	sound: Clip,
 	volume: u8,
 	generation: Arc<AtomicU64>,
 	request: u64,
@@ -207,7 +271,7 @@ fn open(
 	)
 	.map_err(|_| ())?;
 	let config = supported.config();
-	let samples = samples(sound, config.sample_rate, &|| {
+	let samples = sound.render(config.sample_rate, &|| {
 		generation.load(Ordering::Acquire) == request
 	})?;
 	let duration = Duration::from_secs_f64(samples.len() as f64 / f64::from(config.sample_rate));

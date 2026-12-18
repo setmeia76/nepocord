@@ -50,7 +50,16 @@ fn main() {
 	let root = std::env::temp_dir().join(format!("serein-protector-check-{}", std::process::id()));
 	assert!(!root.exists());
 	let mut host = host::ExtensionHost::new(root.clone());
-	let starter = host::starters().unwrap().remove(0);
+	let starter = host::starters()
+		.unwrap()
+		.into_iter()
+		.find(|entry| match &entry.source {
+			host::InstallSource::Bundled { manifest, .. } => {
+				manifest.id == "message-delete-protector"
+			}
+			_ => false,
+		})
+		.expect("demo starter for deletion protection");
 	let account = Some("synthetic".to_owned());
 	let host::Event::Enabled(installed) = job(
 		&mut host,

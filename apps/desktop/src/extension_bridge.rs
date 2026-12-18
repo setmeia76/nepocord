@@ -1940,7 +1940,7 @@ impl Bridge {
 			})
 			.collect();
 		for (id, starter) in &self.starters {
-			if entries.contains_key(id) {
+			if entries.contains_key(id) && id != "custom-rpc" {
 				continue;
 			}
 			let InstallSource::Bundled {

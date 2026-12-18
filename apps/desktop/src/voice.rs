@@ -1254,6 +1254,8 @@ impl Voice {
 		ctx: &egui::Context,
 	) -> Option<Command> {
 		self.reap();
+		let pad_request = ui.pad_send.take();
+		let previous_pad_channel = ui.pad_available.take();
 		if !state.demo {
 			ui.voice_latency = ui::VoiceLatency::default();
 		}
@@ -1457,6 +1459,21 @@ impl Voice {
 			live.audio.set_controls(muted, deafened);
 			live.audio.set_processing(ui.voice_processing.effective());
 			live.audio.set_input_enabled(state.can_speak(call.channel));
+			live.audio.set_studio(ui.studio);
+			if !state.demo
+				&& !muted
+				&& !deafened
+				&& state.can_speak(call.channel)
+				&& live.audio.can_play_pad()
+			{
+				ui.pad_available = Some(call.channel);
+				if let Some((target, pad)) = pad_request
+					&& previous_pad_channel == Some(target)
+					&& call.channel == target
+				{
+					live.audio.play_pad(pad);
+				}
+			}
 			live.audio
 				.set_gain(ui.voice_gain.input_percent, ui.voice_gain.output_percent);
 			let user_volumes = ui.voice_user_volumes();
@@ -1946,6 +1963,7 @@ impl Voice {
 		preview
 			.audio
 			.set_processing(ui.voice_processing.effective());
+		preview.audio.set_studio(ui.studio);
 		preview.audio.set_ready(true);
 		let error = preview.failure.get().copied().or_else(|| {
 			if preview.audio.is_stopped() {
@@ -2352,6 +2370,7 @@ impl Voice {
 		audio.set_controls(listen_only || ui.voice_push_to_talk, false);
 		audio.set_input_enabled(input_enabled);
 		audio.set_processing(ui.voice_processing.effective());
+		audio.set_studio(ui.studio);
 		audio.set_gain(ui.voice_gain.input_percent, ui.voice_gain.output_percent);
 		let session = Secret::new(
 			pending

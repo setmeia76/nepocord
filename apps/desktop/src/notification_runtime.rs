@@ -141,6 +141,8 @@ impl Runtime {
 		ctx: &eframe::egui::Context,
 		fixture: bool,
 	) -> Option<Alert> {
+		self.sounds.pack = ui.studio.pack;
+		self.ptt_sounds.pack = ui.studio.pack;
 		let live = !fixture && !state.demo && state.auth == AuthState::Authenticated;
 		let audible = live && ui.own_presence.status != PresenceStatus::DoNotDisturb;
 		let options = ui.notification_options;
@@ -170,7 +172,9 @@ impl Runtime {
 		if self.ring.is_some() {
 			ctx.request_repaint_after(Duration::from_millis(250));
 		}
-		if let Some(sound) = sound {
+		if let Some(pad) = ui.pad_preview.take() {
+			self.sounds.preview_pad(pad, ui.studio.pad_volume, ctx);
+		} else if let Some(sound) = sound {
 			self.sounds.play(sound, options.volume, ctx);
 		}
 		// Counts otherwise only change while frames run: a throttled frame schedules one

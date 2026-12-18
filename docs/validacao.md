@@ -11,12 +11,19 @@
 7. Confira consumo de memória e CPU com o Gerenciador de Tarefas na mesma máquina em repouso, rolando o histórico e em uma chamada. Registre versão do Windows, GPU, escala e duração. Não publique comparações sem medir os demais clientes com a mesma carga.
 8. Encerre a sessão e o programa, desinstale e verifique o atalho, o diretório de instalação e as preferências preservadas.
 
-## Evidências da compilação GNU 0.1.0
+## Recursos da versão 0.2.0
 
-- Foram executados 787 testes de biblioteca de interface, modelo e armazenamento, em uma área de testes sem o transporte de rede. As quatro medições de desempenho marcadas como ignoradas ficaram fora da execução.
+- Atualize a partir de 0.1.0, verifique favoritos e preferências. Confirme que o filtro começa em Natural e o fundo em Estático. Teste a velocidade das três animações, perda de foco e restauração da janela.
+- No editor de atividade, reveja as permissões e use um aplicativo de teste seu. Preview deve manter o rascunho privado. Verifique Apply, Parar atividade, privacidade, desativação e troca de conta.
+- Abra as seis atividades e copie os links. Verifique se o Discord oficial permite selecionar o canal. O jogo é executado externamente e o áudio transmitido pelo Discord oficial usa os próprios controles.
+- Com fones e o teste de microfone, alterne os cinco filtros e volte a Natural. Confira os quatro pacotes de alertas. Em uma chamada de teste, peça a outro participante para confirmar que a prévia da mesa só é ouvida localmente. Verifique transmissão pelo botão de envio e interrupção ao silenciar. Confira também permissão de fala, aperte para falar e troca de canal.
+
+## Evidências da compilação GNU 0.2.0
+
+- Foram executados 711 testes de interface, 47 de modelo, 37 de armazenamento, 2 do processamento de áudio e 16 de extensões. O ambiente de testes Linux isolou o transporte de rede e executou o módulo de efeitos sem um dispositivo de áudio. As quatro medições de desempenho marcadas como ignoradas ficaram fora da execução.
 - O executável x86_64-pc-windows-gnu foi compilado a partir do Linux, com os fontes das dependências Git obtidos nas revisões fixadas. O runtime GNU foi vinculado estaticamente. O pacote inclui o carregador x64 do WebView2.
-- O teste com Wine 11 em área isolada cobriu instalação MSI, verificação dos binários, atalho, abertura da tela inicial e desinstalação com preservação de arquivo pessoal e dados locais. O assistente EXE foi validado por extração e comparação dos arquivos. A execução de programas de 32 bits falhou nesse ambiente, inclusive a do assistente NSIS.
-- Em uma execução o serviço de QR Code não respondeu. Nenhuma credencial foi usada. Compatibilidade em Windows real, autenticação, mensagens, áudio, câmera e compartilhamento ao vivo continuam pendentes.
+- O teste com Wine 11 em área isolada cobriu instalação MSI, atualização da versão 0.1.0, verificação dos binários, atalho, abertura da tela inicial e desinstalação com preservação de arquivo pessoal e dados locais. O assistente EXE foi validado por extração e comparação dos arquivos. O assistente NSIS de 32 bits não foi executado nesta validação.
+- Nenhuma credencial foi usada. Compatibilidade em Windows real, autenticação, mensagens, presença, jogos, áudio, câmera e compartilhamento ao vivo continuam pendentes.
 
 ## Distribuir
 
