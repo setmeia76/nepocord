@@ -1,0 +1,39 @@
+{
+  "manifest": {
+    "api_version": 1,
+    "id": "nepocord-equinocio",
+    "name": "Equinócio",
+    "version": "1.0.0",
+    "author": "Nepocord",
+    "license": "MIT",
+    "source": "https://github.com/setmeia76/nepocord",
+    "kind": "theme"
+  },
+  "theme": {
+    "dark": {
+      "colors": {
+        "base": "#100D21", "sidebar": "#19152D", "chat": "#211C38",
+        "raised": "#2E254B", "hover": "#3C325C", "selected": "#4F3867",
+        "border": "#514969", "text_strong": "#FFF8EC", "text": "#F5EDF9",
+        "muted": "#C6BEDF", "accent": "#FFAB7D", "accent_text": "#210F25",
+        "link": "#8EE8E4", "positive": "#95E2AE", "warning": "#FFD988",
+        "danger": "#FF8B9B", "mention_bg": "#56395B", "mention_text": "#FFE9B8"
+      },
+      "backdrop": ["#100D21", "#302049"]
+    },
+    "light": {
+      "colors": {
+        "base": "#F7E9E0", "sidebar": "#FAF0EA", "chat": "#FFFBF9",
+        "raised": "#FFFFFF", "hover": "#F5E3D8", "selected": "#F8D7C9",
+        "border": "#DDC8C5", "text_strong": "#201531", "text": "#302141",
+        "muted": "#665672", "accent": "#933B1F", "accent_text": "#FFFFFF",
+        "link": "#006F77", "positive": "#176343", "warning": "#875100",
+        "danger": "#AD253D", "mention_bg": "#F1DAF6", "mention_text": "#572252"
+      }
+    },
+    "style": {
+      "body_size": 15, "heading_size": 21, "widget_radius": 10,
+      "window_radius": 14, "menu_radius": 12, "control_height": 34
+    }
+  }
+}

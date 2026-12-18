@@ -1,12 +1,71 @@
-# 👀 Nepocord
+<p align="center"><img src="assets/brand/nepocord.png" width="88" alt="Olhos do Nepocord"></p>
 
-App leve de chat em tempo real, chamadas de voz e compartilhamento de tela em alta definição para grupos de amigos.
+# Nepocord Rust Edition
 
-Construído com **Node.js**, **Express**, **Socket.io**, **WebRTC** e **Electron**.
+Cliente independente para usar sua conta do Discord no **Windows x64**. A interface é nativa, escrita em Rust com egui e wgpu. O programa abre seus servidores, canais e mensagens diretas na mesma janela. Não precisa de Electron, Node.js, servidor próprio ou instalação do Discord para abrir.
 
----
+> **Cliente não oficial.** O Discord não patrocina nem oferece suporte ao Nepocord. O uso de clientes de terceiros pode violar os [termos do Discord](https://discord.com/terms) e resultar em restrição ou suspensão da conta. A compatibilidade pode mudar. Nunca compartilhe tokens, códigos de acesso ou a pasta de dados ao pedir suporte.
 
+![Conversa na interface azul-marinho e rosa do Nepocord](docs/conversa.png)
 
-## 📝 Licença
+*Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
-Distribuído sob licença livre para fins educacionais e uso pessoal.
+## Instalar
+
+1. Na [página de versões](https://github.com/setmeia76/nepocord/releases), prefira `Nepocord-Rust-0.1.0-Windows-x64.msi`. O pacote `Nepocord-Rust-0.1.0-Windows-x64-Setup.exe` é uma alternativa com assistente em português. Escolha apenas um formato. Para trocar de formato, desinstale o anterior primeiro.
+2. Compare o SHA-256 com a linha correspondente em `SHA256SUMS.txt`. No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.1.0-Windows-x64.msi -Algorithm SHA256`. Esta compilação de avaliação não tem assinatura Authenticode. O Windows pode mostrar um aviso de editor desconhecido.
+3. Encerre outras instâncias do Nepocord e execute o instalador. Ele instala apenas para o usuário atual em `%LOCALAPPDATA%\Programs\Nepocord Rust Edition` e cria um atalho no menu Iniciar.
+4. Abra o Nepocord e escolha o método de login. A interface de conversa roda nativamente. Uma janela temporária do sistema pode ser necessária para login ou verificação, incluindo CAPTCHA. Mantenha o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
+
+Para atualizar, feche o programa e instale a versão seguinte do mesmo formato. O atualizador do Serein foi desativado. Para remover, desative a inicialização automática nas configurações, encerre a sessão, saia também pelo ícone da bandeja e use **Configurações → Aplicativos → Nepocord Rust Edition**. A desinstalação preserva o cache e as preferências. Em um computador compartilhado, encerre a sessão antes de remover e apague os dados locais somente se quiser perder esses dados.
+
+## Servidores favoritos
+
+Clique com o botão direito no ícone do servidor e escolha **Adicionar aos favoritos**. A estrela abaixo das mensagens diretas abre a lista. Também dá para marcar o servidor aberto por esse menu.
+
+- Pesquise pelo nome, abra o servidor ou altere a ordem pelas setas. A estrela de uma linha remove o atalho.
+- Para aplicar uma cor diferente a cada comunidade, abra um servidor favorito, clique na estrela da barra lateral e escolha **Tema**. **Padrão** volta a seguir a configuração geral.
+- Os 24 atalhos disponíveis são salvos por conta neste dispositivo. A ordem das pastas e dos servidores no Discord permanece intacta. Canais favoritos e fixados têm listas separadas.
+
+| Atalhos por servidor | Personalização geral |
+| --- | --- |
+| ![Menu de favoritos com busca, tema e setas](docs/favoritos.png) | ![Painel de aparência com as dez paletas](docs/aparencia.png) |
+
+## Personalização
+
+Em **Configurações → Aparência**, escolha entre dez paletas. **Nepocord** traz azul-marinho e rosa, **Aurora** combina petróleo e menta e **Amora** usa roxo e lavanda. As três são escuras. Para seguir os modos claro e escuro do Windows, use a paleta **Serein**. Também é possível ajustar cor primária, fonte, tamanho de texto e efeitos de janela.
+
+Em **Configurações → Temas**, use o criador, importe ou exporte pacotes. Um tema externo ativo tem prioridade sobre as paletas por servidor. Para voltar à troca automática, selecione uma paleta interna em Aparência. Nas mensagens diretas e no editor de aparência vale a configuração geral.
+
+Experimente o [Equinócio](examples/temas/equinocio.serein-extension), um arquivo de exemplo editável com cores claras e escuras. Salve o arquivo original e importe em Temas. O formato compatível com Serein preserva a extensão `.serein-extension`. A [referência do formato](docs/theme-api.md) descreve cores, imagens, espaçamento e bordas. Instale extensões apenas de fontes de confiança e revise as permissões.
+
+## Conversas e dados
+
+A base inclui tópicos, fóruns, reações, anexos, pesquisa, rascunhos, canais de voz, chamadas, câmera e compartilhamento de tela. O funcionamento depende do serviço, das permissões e dos dispositivos. Esta versão não certifica compatibilidade com todas as funções nem consumo específico de memória.
+
+O banco SQLite local fica em `%LOCALAPPDATA%\nepocord-rust` por padrão. Pode conter conversas em cache e rascunhos. A sessão usa o gerenciador de credenciais do sistema. Em sistemas sem cofre, a base admite armazenamento em arquivo privado com aviso. Não sincronize essa pasta nem a inclua em relatórios. O tema se aplica à interface do Nepocord. Janelas do Windows, desafios web e o aplicativo oficial do Discord têm aparência própria.
+
+## Compilar no Windows x64
+
+Use Git, Rustup, Visual Studio Build Tools com C++ para desktop e Windows SDK, CMake, LLVM com libclang, NASM, Perl e NSIS 3.11. A versão do Rust vem de `rust-toolchain.toml`. O primeiro build baixa dependências e submódulos de revisões fixadas.
+
+```powershell
+cargo test --locked -p model -p local-store -p ui --lib --no-fail-fast
+cargo xtask package
+```
+
+O instalador EXE fica em `dist-installer`. O programa para distribuição usa `--no-default-features`. Para explorar a interface sem conta, execute `cargo run --locked -p nepocord --features demo -- --demo` com dados separados de desenvolvimento.
+
+Para montar o MSI no Linux com `wixl` e `msitools` 0.106, use o comando abaixo com os caminhos dos arquivos x64. Na compilação GNU, inclua o carregador da mesma versão de `webview2-com-sys` usada no build. Verifique as importações PE e inclua também as DLLs de runtime necessárias se não tiver vinculado o runtime GNU estaticamente. Em MSVC, o carregador é vinculado estaticamente e esse último argumento deve ser omitido.
+
+```sh
+cargo xtask msi caminho/nepocord.exe caminho/WebView2Loader.dll
+```
+
+O [workflow Windows](.github/workflows/windows.yml) compila a versão x64 em um runner Windows, executa testes e verifica instalação silenciosa, integridade do executável, atalho e remoção. O artefato inclui o instalador EXE e seu SHA-256. A publicação de uma release é manual. Veja o [roteiro de validação](docs/validacao.md).
+
+## Origem e licenças
+
+Esta edição substitui o projeto de chat em Electron na branch de desenvolvimento. A marca e a paleta partem do [Nepocord original](https://github.com/setmeia76/nepocord/tree/e958e6a30808747f6c57beaceba71cb80d017a76).
+
+O cliente é uma adaptação do [Serein](https://github.com/ViceVerse-cz/Serein/tree/fb2faa47dda757081eb0eef2c2d2f8b6c2183ca0), sob [MIT](LICENSE-MIT) ou [Apache-2.0](LICENSE-APACHE). As mudanças incluem identidade, paletas, atalhos para servidores, temas por servidor, diretórios de dados, atualizações e instalador. O [RustCord](https://github.com/VRonGitHub/RustCord/tree/7658d46aada43ee0cee23c7001d11459cff39b86) foi consultado para comparar recursos e personalização. Nenhum código foi importado diretamente desse repositório. Os componentes de terceiros conservam suas próprias licenças. Consulte [os avisos](THIRD_PARTY_NOTICES.md).

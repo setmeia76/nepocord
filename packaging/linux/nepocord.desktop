@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Nepocord Rust Edition
+Comment=Experimental unofficial native Discord client
+Exec=nepocord
+Icon=nepocord
+StartupWMClass=app.nepocord.rust
+Terminal=false
+Categories=Network;InstantMessaging;
+X-GNOME-UsesNotifications=true

@@ -1,0 +1,69 @@
+name: Nepocord Windows x64
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/nepocord-rust]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 8
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Preparar ferramentas
+        shell: pwsh
+        run: |
+          choco install nsis --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS indisponível' }
+          rustup show active-toolchain
+          cargo --version
+      - name: Testar preferências, armazenamento e interface
+        run: cargo test --locked -p model -p local-store -p ui --lib --no-fail-fast
+      - name: Compilar o cliente e gerar o instalador
+        run: cargo xtask package
+      - name: Validar instalação e remoção em um usuário limpo
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-Item 'dist-installer/*-Setup.exe'
+          if (@($setup).Count -ne 1) { throw 'Esperado um único instalador' }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Nepocord Rust Edition'
+          $app = Join-Path $dir 'nepocord.exe'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Nepocord Rust Edition.lnk'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Nepocord Rust Edition'
+          if (Test-Path $dir) { throw 'O teste requer um usuário sem instalação prévia' }
+          $result = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Falha ao instalar ($($result.ExitCode))" }
+          foreach ($path in @($app, $shortcut, $key, "$dir\uninstall.exe", "$dir\licenses")) {
+            if (!(Test-Path $path)) { throw "Ausente $path" }
+          }
+          if ((Get-FileHash $app).Hash -ne (Get-FileHash 'target/release/nepocord.exe').Hash) {
+            throw 'O binário instalado difere do original'
+          }
+          Set-Content "$dir\teste.txt" 'preservar'
+          $result = Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw 'Falha ao desinstalar' }
+          foreach ($path in @($app, $shortcut, $key, "$dir\licenses")) {
+            if (Test-Path $path) { throw "Restou $path" }
+          }
+          if ((Get-Content "$dir\teste.txt") -ne 'preservar') { throw 'Arquivo pessoal alterado' }
+          $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($setup.Name)" | Set-Content dist-installer/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: Nepocord-Rust-Windows-x64
+          path: dist-installer/*
+          if-no-files-found: error
+          retention-days: 14
