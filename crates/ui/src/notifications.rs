@@ -194,8 +194,8 @@ pub(super) fn rail_indicator(
 		return;
 	}
 	let pill = egui::Rect::from_center_size(
-		egui::pos2(rect.left() - f32::from(RAIL_MARGIN) + 1.0, rect.center().y),
-		egui::vec2(8.0, height),
+		egui::pos2(rect.left() - f32::from(RAIL_MARGIN) + 4.0, rect.center().y),
+		egui::vec2(4.0, height),
 	);
 	ui.painter()
 		.rect_filled(pill, 4, design::palette(ui).text_strong);
@@ -351,6 +351,16 @@ impl MessagingUi {
 		}
 	}
 
+	pub(super) fn restore_rail_button(&mut self, ui: &mut egui::Ui, side: f32) {
+		let label = self
+			.language
+			.text("reading-layout-settings-show-server-list");
+		if crate::icons::button(ui, crate::icons::Icon::Servers, side, &label).clicked() {
+			self.set_server_list_hidden(false);
+			ui.ctx().request_repaint();
+		}
+	}
+
 	pub(super) fn notification_rail(
 		&mut self,
 		ui: &mut egui::Ui,
@@ -374,11 +384,8 @@ impl MessagingUi {
 					.inner_margin(egui::Margin {
 						left: RAIL_MARGIN,
 						right: RAIL_MARGIN,
-						top: if self.shows_title_bar() {
-							4
-						} else {
-							RAIL_MARGIN
-						},
+						// Center Home on the 48-point search / Friends header.
+						top: 4,
 						bottom: 8,
 					}),
 			)
@@ -405,7 +412,7 @@ impl MessagingUi {
 				crate::icons::paint(
 					ui.painter(),
 					crate::icons::Icon::Serein,
-					rect.shrink(9.0),
+					rect.shrink(8.0),
 					colors.text.lerp_to_gamma(colors.accent_text, lit),
 				);
 				rail_indicator(ui, response.id, rect, home, hovered, false);
@@ -566,6 +573,33 @@ mod tests {
 		});
 	}
 
+	#[test]
+	fn compact_navigation_has_a_one_click_way_back() {
+		let mut view = MessagingUi::default();
+		view.set_server_list_hidden(true);
+		let ctx = egui::Context::default();
+		let pos = egui::pos2(14., 14.);
+		for pressed in [None, Some(true), Some(false)] {
+			let mut events = vec![egui::Event::PointerMoved(pos)];
+			if let Some(pressed) = pressed {
+				events.push(egui::Event::PointerButton {
+					pos,
+					button: egui::PointerButton::Primary,
+					pressed,
+					modifiers: Default::default(),
+				});
+			}
+			ctx.run_ui(
+				egui::RawInput {
+					events,
+					..Default::default()
+				},
+				|ui| view.restore_rail_button(ui, 32.),
+			)
+			.drop_without_applying_deltas();
+		}
+		assert!(!view.server_list_hidden());
+	}
 	#[test]
 	fn home_rail_opens_friends_from_a_guild_channel() {
 		let ctx = egui::Context::default();

@@ -5670,3 +5670,6 @@ clip-ok = Sound saved on this device.
 clip-removed = Sound removed.
 effects-preview = Restart to enable window transparency. The backdrop will remain opaque until then.
 effects-unsupported = On Windows, transparency requires DirectX 12 and system transparency effects.
+
+account-local-games = Preview games on this PC
+account-local-games-help = Detect Roblox and registered games while this menu is open, without sending the activity to Discord.

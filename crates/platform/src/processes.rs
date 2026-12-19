@@ -192,7 +192,12 @@ mod native {
 	/// Standing".
 	#[allow(unsafe_code)]
 	pub fn running() -> std::io::Result<Vec<String>> {
-		use windows::Win32::System::RemoteDesktop::WTSEnumerateProcessesW;
+		use windows::Win32::System::RemoteDesktop::{ProcessIdToSessionId, WTSEnumerateProcessesW};
+		// Never show another signed-in Windows user's games.
+		let mut session = 0;
+		// SAFETY: session is writable and lives through the call.
+		unsafe { ProcessIdToSessionId(std::process::id(), &mut session) }
+			.map_err(std::io::Error::other)?;
 
 		let mut info: *mut WTS_PROCESS_INFOW = std::ptr::null_mut();
 		let mut count: u32 = 0;
@@ -211,7 +216,7 @@ mod native {
 			if paths.len() >= MAX_PROCESSES {
 				break;
 			}
-			if entry.SessionId == 0 {
+			if entry.SessionId == 0 || entry.SessionId != session {
 				continue;
 			}
 			if let Some(name) = image_name(entry.pProcessName.0) {

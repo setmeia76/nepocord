@@ -21,6 +21,8 @@ pub mod proxy_credentials;
 pub mod save;
 pub mod session;
 pub mod single_instance;
+#[cfg(target_os = "windows")]
+pub mod spotify_session;
 pub mod startup;
 pub mod system_theme;
 pub mod tray;

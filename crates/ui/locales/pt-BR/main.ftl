@@ -5647,3 +5647,6 @@ clip-ok = Som salvo neste dispositivo.
 clip-removed = Som removido.
 effects-preview = A transparência da janela requer reinício. Até lá, o fundo ficará opaco.
 effects-unsupported = A transparência do Windows requer DirectX 12 e os efeitos de transparência habilitados no sistema.
+
+account-local-games = Ver jogos só neste PC
+account-local-games-help = Detectar Roblox e jogos cadastrados enquanto este menu estiver aberto, sem enviar a atividade ao Discord.

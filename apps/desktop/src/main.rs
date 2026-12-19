@@ -41,6 +41,8 @@ mod notification_runtime;
 mod notification_sounds;
 #[cfg(feature = "demo")]
 mod onboarding_demo;
+#[cfg(target_os = "windows")]
+mod owner_preview;
 mod pointer;
 #[cfg(feature = "demo")]
 mod polls_demo;
@@ -1159,6 +1161,8 @@ struct Desktop {
 	notifications: platform::notifications::Notifications,
 	notification_runtime: notification_runtime::Runtime,
 	sound_library: sound_library::Library,
+	#[cfg(target_os = "windows")]
+	owner_preview: owner_preview::Probe,
 	uploads: uploads::Uploads,
 	interaction_files: interaction_uploads::Files,
 	group_icon: group_icon::GroupIcon,
@@ -2916,6 +2920,8 @@ impl Desktop {
 			},
 			notification_runtime: Default::default(),
 			sound_library: Default::default(),
+			#[cfg(target_os = "windows")]
+			owner_preview: Default::default(),
 			notifications: {
 				let wake = cc.egui_ctx.clone();
 				platform::notifications::Notifications::new(
@@ -8284,6 +8290,9 @@ impl eframe::App for Desktop {
 		self.save_reading_preferences(&ctx);
 		self.sync_own_presence(&ctx);
 		self.sync_game_activity(&ctx);
+		#[cfg(target_os = "windows")]
+		self.owner_preview
+			.poll(&self.runtime, &ctx, &self.state, &mut self.messaging);
 		self.sound_library
 			.poll(&self.runtime, &self.window, &ctx, &mut self.messaging);
 		let offline = self.fixture_only || self.state.demo;

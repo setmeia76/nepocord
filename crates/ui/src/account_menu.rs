@@ -6,6 +6,7 @@ use model::PresenceStatus;
 
 #[derive(Default)]
 pub(super) struct AccountMenu {
+	local_games: bool,
 	open: bool,
 	/// Set inside the popout: the popup owns `open` until its frame finishes.
 	close: bool,
@@ -181,6 +182,77 @@ impl MessagingUi {
 		}
 	}
 
+	/// Local music is read only with the owner's popup open. Local game
+	/// detection without sharing requires the separate, session-only switch.
+	pub fn preview_scope(&self, state: &State) -> Option<(u64, bool)> {
+		(self.account_menu.open
+			&& self.account_menu.generation == state.generation
+			&& state.user.is_some()
+			&& state.gateway_connected
+			&& !state.demo
+			&& self.own_presence.status != PresenceStatus::Invisible)
+			.then_some((
+				state.generation,
+				self.account_menu.local_games && !self.share_game_activity,
+			))
+	}
+
+	pub(super) fn account_activity_caption(&self, state: &State) -> Option<String> {
+		if !state.gateway_connected || self.own_presence.status == PresenceStatus::Invisible {
+			return None;
+		}
+		if self.share_game_activity
+			&& let Some(game) = self.own_game.as_ref()
+		{
+			return Some(game.clone());
+		}
+		self.own_music
+			.as_ref()
+			.map(|track| track.details.as_deref().unwrap_or(&track.name).to_owned())
+	}
+
+	fn preview_rows(
+		&self,
+		state: &State,
+		activities: &[model::RichActivity],
+	) -> Vec<model::RichActivity> {
+		let Some((_, show_game)) = self.preview_scope(state) else {
+			return Vec::new();
+		};
+		let mut rows = Vec::new();
+		let row = |kind, name: String, details, state| model::RichActivity {
+			kind,
+			name,
+			details,
+			state,
+			large_text: None,
+			image: None,
+			small_image: None,
+			started_at: None,
+			ends_at: None,
+		};
+		if !activities.iter().any(profiles::is_spotify)
+			&& let Some((title, artist)) = &self.owner_preview.track
+		{
+			rows.push(row(
+				2,
+				"Spotify".to_owned(),
+				Some(title.clone()),
+				artist.clone(),
+			));
+		}
+		if show_game
+			&& let Some(game) = &self.owner_preview.game
+			&& !activities
+				.iter()
+				.any(|a| a.kind == 0 && a.name.eq_ignore_ascii_case(game))
+		{
+			rows.push(row(0, game.clone(), None, None));
+		}
+		rows.retain(model::RichActivity::valid);
+		rows
+	}
+
 	pub(super) fn account_menu(
 		&mut self,
 		anchor: &egui::Response,
@@ -188,6 +260,7 @@ impl MessagingUi {
 		commands: &mut Vec<Command>,
 	) {
 		if self.account_menu.generation != state.generation {
+			self.owner_preview = Default::default();
 			self.account_menu = AccountMenu {
 				generation: state.generation,
 				..Default::default()
@@ -377,6 +450,44 @@ impl MessagingUi {
 							state.demo,
 							(colors.base, colors.muted),
 						);
+					}
+					if self.preview_scope(state).is_some() {
+						let rows = self.preview_rows(state, &activities);
+						if !rows.is_empty() {
+							ui.add_space(6.);
+							design::hint(ui, "studio-local-preview");
+							profiles::activity_list(
+								ui,
+								egui::Id::unique(("local-account", user.id)),
+								&rows,
+								&mut self.avatars,
+								false,
+								(colors.base, colors.muted),
+							);
+						}
+						if !self.share_game_activity || activities.is_empty() {
+							ui.add_space(6.);
+							if cfg!(target_os = "windows") && !self.share_game_activity {
+								let label = self.language.text("account-local-games");
+								ui.checkbox(&mut self.account_menu.local_games, label)
+									.on_hover_text(self.language.text("account-local-games-help"));
+							}
+							if activities.is_empty() && rows.is_empty() {
+								let key = if self.share_game_activity {
+									"settings-activity-looking"
+								} else {
+									"settings-activity-sharing-is-off"
+								};
+								design::hint(ui, key);
+							}
+							if ui
+								.link(self.language.text("page-registered-games"))
+								.clicked()
+							{
+								self.open_extension_settings(extensions::AppView::Activity);
+								self.account_menu.close = true;
+							}
+						}
 					}
 				}
 				ui.add_space(8.0);
@@ -1280,6 +1391,31 @@ mod tests {
 	}
 
 	/// A timer past tomorrow still says when it ends, instead of falling back to the generic text.
+	#[test]
+	fn owner_activity_is_local_scoped_and_never_duplicated() {
+		let mut state = test_support::demo_state();
+		state.demo = false;
+		state.gateway_connected = true;
+		let mut view = MessagingUi::default();
+		view.owner_preview = crate::OwnerPreview {
+			game: Some("ROBLOX".into()),
+			track: Some(("Song".into(), Some("Artist".into()))),
+		};
+		assert!(view.preview_rows(&state, &[]).is_empty());
+		view.preview_account_menu(state.generation);
+		assert_eq!(view.preview_rows(&state, &[]).len(), 1);
+		view.account_menu.local_games = true;
+		let rows = view.preview_rows(&state, &[]);
+		assert_eq!(rows.len(), 2);
+		assert!(profiles::is_spotify(&rows[0]));
+		assert_eq!(rows[1].name, "ROBLOX");
+		assert!(view.preview_rows(&state, &rows).is_empty());
+		view.own_presence.status = PresenceStatus::Invisible;
+		assert!(view.preview_rows(&state, &[]).is_empty());
+		view.own_presence.status = PresenceStatus::Online;
+		state.generation += 1;
+		assert!(view.preview_rows(&state, &[]).is_empty());
+	}
 	#[test]
 	fn timed_status_three_days_out_still_shows_when_it_ends() {
 		assert!(status_until(unix_now_ms() + 3 * 86_400_000).is_some());

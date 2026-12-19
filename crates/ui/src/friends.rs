@@ -416,7 +416,7 @@ impl MessagingUi {
 	) {
 		let colors = design::palette(ui);
 		let language = self.language;
-		egui::Frame::new()
+		let header = egui::Frame::new()
 			.inner_margin(egui::Margin::symmetric(16, 8))
 			.show(ui, |ui| {
 				ui.horizontal_wrapped(|ui| {
@@ -464,7 +464,11 @@ impl MessagingUi {
 					}
 				});
 			});
-		ui.separator();
+		ui.painter().hline(
+			ui.max_rect().x_range(),
+			header.response.rect.bottom(),
+			egui::Stroke::new(1., colors.border),
+		);
 		if matches!(self.friends.tab, Tab::Online | Tab::All)
 			&& state.gateway_connected
 			&& state.startup_warnings.presence

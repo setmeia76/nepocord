@@ -10,6 +10,8 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 *Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
+A revisão **0.3.1** corrige o indicador da barra de servidores e acrescenta uma prévia local de Spotify e Roblox no menu da conta. Consulte a [comparação com o RustCord e o roteiro de teste no Windows](docs/rustcord-0.4.51.md).
+
 ## [Nepocord 0.3.0 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.0)
 
 **[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/Nepocord-Rust-0.3.0-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/Nepocord-Rust-0.3.0-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/SHA256SUMS.txt) · [Ver o tema em movimento](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/Nepocord-DIO.mp4)

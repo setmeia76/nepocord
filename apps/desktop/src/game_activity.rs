@@ -1,5 +1,6 @@
 //! Local Rich Presence: Discord-compatible IPC and WebSocket transports plus opt-in
-//! detection of running games. Everything here is off until activity sharing is enabled.
+//! detection of running games. Sharing gates RPC and background scanning. A separate
+//! opt-in allows local checks while the owner opens the account menu.
 use discord_api::{
 	detectable::{Game, Index},
 	external_assets::external_image_url,
@@ -37,7 +38,7 @@ const MAX_CLIENTS: usize = 8;
 const MAX_EXTERNAL_CACHE: usize = 8;
 /// Artwork uploaded while a game runs is picked up, without polling Discord per update.
 const ASSET_REFRESH: Duration = Duration::from_secs(60);
-const SCAN_INTERVAL: Duration = Duration::from_secs(10);
+const SCAN_INTERVAL: Duration = Duration::from_secs(5);
 /// Origins Discord's own RPC WebSocket accepts. A native client sends no origin at all.
 const WEB_ORIGINS: [&str; 6] = [
 	"https://discord.com",
@@ -103,9 +104,11 @@ impl Applications for Service {
 			.rest_client()
 			.await
 			.map_err(|_| "Game detection is unavailable.")?;
-		let bytes =
-			discord_api::detectable::download_list(&client, &mut *self.cooldown.lock().await)
-				.await?;
+		let bytes = discord_api::detectable::download_process_list(
+			&client,
+			&mut *self.cooldown.lock().await,
+		)
+		.await?;
 		// Several megabytes of JSON must never be parsed on a runtime worker.
 		tokio::task::spawn_blocking(move || discord_api::detectable::decode(&bytes))
 			.await
@@ -262,9 +265,8 @@ async fn listen<A: Applications>(
 	service: &A,
 	registered: &Registered,
 ) -> Result<(), &'static str> {
-	let mut listener = platform::game_activity::Listener::bind().map_err(
-		|_| "Game activity is unavailable. Close other Discord clients, then turn sharing off and on.",
-	)?;
+	// IPC contention must not stop the process scanner or web clients.
+	let mut listener = platform::game_activity::Listener::bind().ok();
 	// Browser and Electron clients speak the same RPC over localhost. Its absence is not fatal.
 	let web = bind_web().await;
 	let (send, mut receive) = mpsc::channel::<Update>(16);
@@ -289,9 +291,15 @@ async fn listen<A: Applications>(
 			// An admission interval also bounds credential-free metadata requests (two per client).
 			accepted = async {
 				tokio::time::sleep_until(next_accept_ipc).await;
-				listener.accept().await
+				match &mut listener {
+					Some(pipe) => pipe.accept().await,
+					None => std::future::pending().await,
+				}
 			}, if workers.len() < MAX_CLIENTS => {
-				let stream = accepted.map_err(|_| "Game activity stopped. Turn sharing off and on to retry.")?;
+				let Ok(stream) = accepted else {
+					listener = None;
+					continue;
+				};
 				next_accept_ipc = Instant::now() + Duration::from_secs(5);
 				let slot = claim(&mut slots);
 				let (send, user, service, invites) = (send.clone(), user.clone(), service.clone(), invite_send.clone());
@@ -784,6 +792,22 @@ async fn serve<C: Channel, A: Applications>(
 	}
 }
 
+// These are the two player images in the Discord desktop catalog. Do not
+// match RobloxStudio, crash handlers, launchers or window titles.
+fn bootstrap_index() -> Index {
+	Index::new(&[Game {
+		id: Id(363445589247131668),
+		name: "ROBLOX".into(),
+		executables: vec!["robloxplayerbeta.exe".into(), "roblox.exe".into()],
+	}])
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn local_game(registered: &[RegisteredGame]) -> Option<String> {
+	let paths = platform::processes::running().ok()?;
+	choose(&bootstrap_index(), registered, &paths, None).map(|game| game.name)
+}
+
 /// Detection for games that never speak RPC. Publishes only the public application identity.
 async fn scan<A: Applications>(
 	service: A,
@@ -793,7 +817,20 @@ async fn scan<A: Applications>(
 	ctx: egui::Context,
 ) {
 	// A failed list download still leaves the user's own games detectable.
-	let games = Index::new(&detectable(&service).await.unwrap_or_default());
+	let mut games = bootstrap_index();
+	// Registered titles and Roblox work immediately even with an empty cache.
+	let refresh = async {
+		loop {
+			if let Some(list) = detectable(&service).await {
+				if let Ok(index) = tokio::task::spawn_blocking(move || Index::new(&list)).await {
+					break index;
+				}
+			}
+			tokio::time::sleep(Duration::from_secs(3600)).await;
+		}
+	};
+	tokio::pin!(refresh);
+	let mut loaded = false;
 	let mut current: Option<(RunningGame, u64)> = None;
 	loop {
 		let paths = tokio::task::spawn_blocking(platform::processes::running).await;
@@ -836,6 +873,10 @@ async fn scan<A: Applications>(
 		}
 		// An edit on the Registered Games page applies now rather than on the next tick.
 		tokio::select! {
+			index = &mut refresh, if !loaded => {
+				games = index;
+				loaded = true;
+			}
 			_ = tokio::time::sleep(SCAN_INTERVAL) => {}
 			changed = registered.changed() => if changed.is_err() { return },
 		}
@@ -924,7 +965,11 @@ fn list_path() -> Option<PathBuf> {
 }
 
 /// Renamed when the cached shape gains entries an older list lacks, so it refreshes at once.
-const LIST_FILE: &str = "detectable-games.json";
+const LIST_FILE: &str = if cfg!(target_os = "windows") {
+	"detectable-win32-v1.json"
+} else {
+	"detectable-games.json"
+};
 const LEGACY_LIST_FILE: &str = "detectable.json";
 
 async fn detectable<A: Applications>(service: &A) -> Option<Vec<Game>> {
@@ -936,9 +981,13 @@ async fn detectable<A: Applications>(service: &A) -> Option<Vec<Game>> {
 		return Some(games);
 	}
 	let games = service.detectable().await.ok()?;
-	let stored = games.clone();
-	let _ = tokio::task::spawn_blocking(move || write_list(list_path(), &stored)).await;
-	Some(games)
+	// Move the catalog through the cache writer instead of duplicating it.
+	tokio::task::spawn_blocking(move || {
+		let _ = write_list(list_path(), &games);
+		games
+	})
+	.await
+	.ok()
 }
 
 fn read_list(path: PathBuf) -> Option<Vec<Game>> {
@@ -1405,6 +1454,27 @@ mod tests {
 		worker.await.unwrap();
 	}
 
+	#[test]
+	fn roblox_bootstrap_respects_removed_game_after_version_change() {
+		let index = bootstrap_index();
+		let path = vec![r"C:\Roblox\Versions\v2\RobloxPlayerBeta.exe".into()];
+		assert_eq!(choose(&index, &[], &path, None).unwrap().name, "ROBLOX");
+		let hidden = RegisteredGame {
+			executable: "c:/roblox/versions/v1/robloxplayerbeta.exe".into(),
+			name: "ROBLOX".into(),
+			application: Some(Id(363445589247131668)),
+			hidden: true,
+			last_played: None,
+		};
+		assert!(choose(&index, &[hidden], &path, None).is_none());
+		for p in [
+			"RobloxPlayerLauncher.exe",
+			"RobloxStudioBeta.exe",
+			"NotRoblox.exe",
+		] {
+			assert!(choose(&index, &[], &[p.to_owned()], None).is_none());
+		}
+	}
 	#[test]
 	fn detection_fills_in_for_games_that_never_connect() {
 		let games = Index::new(

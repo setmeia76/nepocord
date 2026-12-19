@@ -52,6 +52,10 @@ struct WireExecutable {
 	name: Option<String>,
 	#[serde(default)]
 	is_launcher: bool,
+	#[serde(default)]
+	os: Option<String>,
+	#[serde(default)]
+	arguments: Option<serde::de::IgnoredAny>,
 }
 
 /// Executables are compared as path suffixes, so both sides use one normal form.
@@ -73,39 +77,94 @@ pub async fn download_list(
 	.await
 }
 
+/// Game mentions need icons from the API. Only the Windows process index
+/// uses the smaller public desktop catalog, which contains no icon fields.
+pub async fn download_process_list(
+	client: &Client,
+	cooldown: &mut Instant,
+) -> Result<Vec<u8>, &'static str> {
+	if cfg!(target_os = "windows") {
+		return download(
+			client,
+			cooldown,
+			"https://cdn.discordapp.com/detectables/games-v1.json",
+			MAX_LIST,
+		)
+		.await;
+	}
+	download_list(client, cooldown).await
+}
+
 pub fn decode(bytes: &[u8]) -> Result<Vec<Game>, &'static str> {
+	decode_for(bytes, cfg!(target_os = "windows"))
+}
+
+fn decode_for(bytes: &[u8], windows: bool) -> Result<Vec<Game>, &'static str> {
 	let failure = "The detectable game list is invalid.";
 	if bytes.len() > MAX_LIST {
 		return Err(failure);
 	}
-	let wire: Vec<WireGame> = serde_json::from_slice(bytes).map_err(|_| failure)?;
-	let games: Vec<Game> = wire
-		.into_iter()
-		.filter_map(|game| {
-			let id: Id = game.id?.parse().ok()?;
-			let name = game.name?.trim().to_owned();
-			if name.is_empty() || name.len() > MAX_NAME || name.chars().any(char::is_control) {
-				return None;
+	// Consume the array one record at a time. Keeping the entire wire
+	// representation in memory duplicates thousands of names and paths.
+	struct Catalog {
+		windows: bool,
+	}
+	impl<'de> serde::de::Visitor<'de> for Catalog {
+		type Value = Vec<Game>;
+		fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+			f.write_str("an array of detectable games")
+		}
+		fn visit_seq<A: serde::de::SeqAccess<'de>>(
+			self,
+			mut input: A,
+		) -> Result<Self::Value, A::Error> {
+			let mut games = Vec::new();
+			let mut seen = 0;
+			while let Some(item) = input.next_element::<WireGame>()? {
+				seen += 1;
+				if seen > MAX_GAMES {
+					return Err(serde::de::Error::custom("too many games"));
+				}
+				if let Some(game) = compact(item, self.windows) {
+					games.push(game);
+				}
 			}
-			let mut executables: Vec<String> = game
-				.executables
-				.unwrap_or_default()
-				.into_iter()
-				// Launchers keep reporting after the game exits; Discord excludes them too.
-				.filter(|executable| !executable.is_launcher)
-				.filter_map(|executable| normalize(executable.name.as_deref()?))
-				.take(MAX_EXECUTABLES)
-				.collect();
-			executables.sort();
-			executables.dedup();
-			Some(Game {
-				id,
-				name,
-				executables,
-			})
-		})
-		.collect();
+			Ok(games)
+		}
+	}
+	let mut decoder = serde_json::Deserializer::from_slice(bytes);
+	let games = serde::Deserializer::deserialize_seq(&mut decoder, Catalog { windows })
+		.map_err(|_| failure)?;
+	decoder.end().map_err(|_| failure)?;
 	bound(games)
+}
+
+fn compact(game: WireGame, windows: bool) -> Option<Game> {
+	let id: Id = game.id?.parse().ok()?;
+	let name = game.name?.trim().to_owned();
+	if name.is_empty() || name.len() > MAX_NAME || name.chars().any(char::is_control) {
+		return None;
+	}
+	let mut executables: Vec<String> = game
+		.executables
+		.unwrap_or_default()
+		.into_iter()
+		// Launchers keep reporting after the game exits; Discord excludes them too.
+		.filter(|e| {
+			!e.is_launcher
+				&& (!windows
+					|| (e.arguments.is_none() && e.os.as_deref().is_none_or(|os| os == "win32")))
+		})
+		.filter_map(|executable| normalize(executable.name.as_deref()?))
+		.take(MAX_EXECUTABLES)
+		.collect();
+	executables.sort();
+	executables.dedup();
+	Some(Game {
+		id,
+		name,
+		executables,
+	})
 }
 
 /// The same public list also contains games without local executable detection.
@@ -238,8 +297,14 @@ pub struct Index {
 
 impl Index {
 	pub fn new(games: &[Game]) -> Self {
-		let mut names = HashMap::with_capacity(games.len());
-		let mut basenames = HashMap::with_capacity(games.len());
+		// More than half of the catalog can be title-only on Windows.
+		let paths = games
+			.iter()
+			.map(|g| g.executables.len())
+			.sum::<usize>()
+			.min(games.len());
+		let mut names = HashMap::with_capacity(paths);
+		let mut basenames = HashMap::with_capacity(paths);
 		let mut titles = HashMap::with_capacity(games.len());
 		let mut ambiguous_names = HashSet::new();
 		let mut ambiguous_basenames = HashSet::new();
@@ -583,6 +648,35 @@ mod tests {
 		let index = Index::new(&games);
 		// The nearest bundle belongs to two games; the enclosing one is a different app.
 		assert_eq!(index.find("/outer.app/inner.app/Contents/MacOS/main"), None);
+	}
+
+	#[test]
+	fn desktop_catalog_ignores_wrong_platform_and_argument_only_launchers() {
+		let input = br#"[{"id":"363445589247131668","name":"ROBLOX","executables":[
+            {"name":"robloxplayerbeta.exe","os":"win32"},
+            {"name":"roblox.exe","os":"win32"},
+            {"name":"roblox.app","os":"darwin"},
+            {"name":"helper.exe","os":"win32","arguments":"play"}
+        ]}]"#;
+		let list = decode_for(input, true).unwrap();
+		let index = Index::new(&list);
+		assert_eq!(
+			index
+				.find(r"C:\Roblox\Versions\version-987\RobloxPlayerBeta.exe")
+				.unwrap()
+				.0,
+			Id(363445589247131668)
+		);
+		assert!(index.find("ROBLOX.EXE").is_some());
+		assert!(index.find("roblox.app").is_none());
+		assert!(index.find("helper.exe").is_none());
+	}
+	#[test]
+	fn rejects_trailing_json_and_excess_entries_even_if_skipped() {
+		let game = r#"{"id":"4","name":"Game"}"#;
+		assert!(decode(format!("[{game}] []").as_bytes()).is_err());
+		let skipped = "{},".repeat(MAX_GAMES);
+		assert!(decode(format!("[{skipped}{game}]").as_bytes()).is_err());
 	}
 
 	#[test]

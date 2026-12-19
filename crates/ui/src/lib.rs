@@ -353,8 +353,16 @@ struct ProfileImage {
 
 pub const DEFAULT_IDLE_TIMEOUT_SECS: u32 = 10 * 60;
 
+/// Visible only in the signed-in user's popup. Never a gateway payload.
+#[derive(Default, PartialEq, Eq)]
+pub struct OwnerPreview {
+	pub track: Option<(String, Option<String>)>,
+	pub game: Option<String>,
+}
+
 #[derive(Default)]
 pub struct MessagingUi {
+	pub owner_preview: OwnerPreview,
 	/// Interface tweaks switched on by enabled plugins.
 	interface_tweaks: std::sync::Arc<std::collections::BTreeSet<extensions::InterfaceTweak>>,
 	poll_creator: polls::Creator,
@@ -2939,7 +2947,7 @@ impl MessagingUi {
 		let mut backdrop = None;
 		// Home already has a direct messages heading above the list. Use
 		// the top row for search and Friends instead of repeating it here.
-		if self.guild.is_some() {
+		if let Some(guild) = self.guild {
 			egui::Panel::top("sidebar-header")
 				.exact_size(HEADER)
 				.show_separator_line(false)
@@ -2954,31 +2962,17 @@ impl MessagingUi {
 						rect.expand2(egui::vec2(16.0, 0.0)),
 					));
 					ui.horizontal_centered(|ui| {
-						if let Some(guild) = self.guild {
-							if self.server_list_hidden() {
-								self.home_button(ui, state, commands, on_banner);
-							}
-							self.server_menu.header(
-								ui,
-								state,
-								guild,
-								title,
-								15.0 * f32::from(self.text_sizes.channels) / 100.0,
-								on_banner,
-							);
-							return;
+						if self.server_list_hidden() {
+							self.restore_rail_button(ui, 28.);
+							self.home_button(ui, state, commands, on_banner);
 						}
-						ui.add(
-							egui::Label::new(
-								design::semibold(
-									ui,
-									title,
-									15.0 * f32::from(self.text_sizes.channels) / 100.0,
-								)
-								.color(colors.text_strong),
-							)
-							.truncate()
-							.selectable(false),
+						self.server_menu.header(
+							ui,
+							state,
+							guild,
+							title,
+							15.0 * f32::from(self.text_sizes.channels) / 100.0,
+							on_banner,
 						);
 					});
 					ui.painter().hline(
@@ -3002,7 +2996,10 @@ impl MessagingUi {
 					// Search and Friends share one row at the control height; Friends is the square beside it.
 					ui.horizontal(|ui| {
 						ui.spacing_mut().item_spacing.x = 6.0;
-						let side = ui.spacing().interact_size.y.max(30.0);
+						let side = ui.spacing().interact_size.y.max(32.0);
+						if self.server_list_hidden() {
+							self.restore_rail_button(ui, side);
+						}
 						let find = ui
 							.add_enabled_ui(
 								!self.ime_active
@@ -3070,6 +3067,11 @@ impl MessagingUi {
 							self.search.open = false;
 						}
 					});
+					let left = ui.max_rect().left() - 8.;
+					let right = ui.max_rect().right() + 8.;
+					let y = ui.min_rect().bottom() + 8.;
+					ui.painter()
+						.hline(left..=right, y, egui::Stroke::new(1., colors.border));
 					ui.add_space(8.0);
 				}
 				if let Some(guild) = self.guild
@@ -3365,13 +3367,10 @@ impl MessagingUi {
 																	self.own_presence
 																		.custom_status
 																		.clone()
-																} else if let Some(game) = self
-																	.own_game
-																	.as_deref()
-																	.filter(|_| {
-																		self.share_game_activity
-																	}) {
-																	game.to_owned()
+																} else if let Some(summary) = self
+																	.account_activity_caption(state)
+																{
+																	summary
 																} else if state.demo {
 																	language.text("offline-preview")
 																} else if state.gateway_connected {
