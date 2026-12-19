@@ -10,22 +10,26 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 *Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
-## Prévia privada 0.3.0 para Windows x64
+## [Nepocord 0.3.0 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.0)
 
-O tema opcional **DIO · The World** usa um quadro do vídeo fornecido pelo usuário. A arte não está coberta pela licença do código. Esta prévia inclui o material para uso pessoal. Antes de distribuir uma compilação pública, obtenha permissão para a arte ou substitua o arquivo `assets/ambience/dio.png` por uma imagem de sua autoria.
+**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/Nepocord-Rust-0.3.0-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/Nepocord-Rust-0.3.0-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/SHA256SUMS.txt) · [Ver o tema em movimento](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/Nepocord-DIO.mp4)
 
-Os instaladores desta prévia acompanham o código separadamente. Os links da versão pública 0.2.1 abaixo continuam disponíveis para quem usa a edição anterior. Use apenas um formato de instalador e mantenha o mesmo ao atualizar.
+Esta versão traz o tema opcional **DIO · The World**, quatro espaços para sons próprios na mesa e alertas locais personalizáveis. O menu da conta pode mostrar Spotify e jogo juntos. Ao atualizar, mantenha o formato do instalador anterior.
+
+![Prévia do tema DIO com relógio dourado e pôr do sol em uma conversa fictícia](docs/dio.png)
+
+O fundo estático continua sendo o padrão. Veja [as medições de desempenho e os limites dos testes](docs/validacao.md#tema-dio-na-versão-030).
 
 ## Menos memória fora de chamadas
 
-A versão 0.2.1 carrega os emojis em blocos de 16 conforme aparecem. Imagens que saíram da tela ficam em cache por até 15 segundos. Quadros de animação sem uso são liberados após 3 segundos. Ao voltar por uma conversa, algumas imagens podem carregar de novo. O visualizador mantém o limite anterior para arquivos abertos em tamanho grande.
+Desde a versão 0.2.1, o app carrega os emojis em blocos de 16 conforme aparecem. Imagens que saíram da tela ficam em cache por até 15 segundos. Quadros de animação sem uso são liberados após 3 segundos. Ao voltar por uma conversa, algumas imagens podem carregar de novo. O visualizador mantém o limite anterior para arquivos abertos em tamanho grande.
 
 Confira [como medir o consumo](docs/validacao.md#memória-na-versão-021) no Windows.
 
 ## Instalar
 
-1. Na [prévia 0.2.1](https://github.com/setmeia76/nepocord/releases/tag/v0.2.1), prefira o [instalador MSI](https://github.com/setmeia76/nepocord/releases/download/v0.2.1/Nepocord-Rust-0.2.1-Windows-x64.msi). O [instalador EXE](https://github.com/setmeia76/nepocord/releases/download/v0.2.1/Nepocord-Rust-0.2.1-Windows-x64-Setup.exe) oferece um assistente em português. Escolha apenas um formato. Para trocar de formato, desinstale o anterior primeiro.
-2. Compare o SHA-256 com a linha correspondente em `SHA256SUMS.txt`. No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.2.1-Windows-x64.msi -Algorithm SHA256`. Esta compilação de avaliação não tem assinatura Authenticode. O Windows pode mostrar um aviso de editor desconhecido.
+1. Para uma instalação nova, prefira o MSI. O EXE oferece um assistente em português. Escolha um único formato. Para mudar de formato, desinstale a versão anterior primeiro.
+2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.0-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
 3. Encerre outras instâncias do Nepocord e execute o instalador. Ele instala apenas para o usuário atual em `%LOCALAPPDATA%\Programs\Nepocord Rust Edition` e cria um atalho no menu Iniciar.
 4. Abra o Nepocord e escolha o método de login. A interface de conversa roda nativamente. Uma janela temporária do sistema pode ser necessária para login ou verificação, incluindo CAPTCHA. Mantenha o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
 
@@ -115,6 +119,8 @@ cargo xtask msi caminho/nepocord.exe caminho/WebView2Loader.dll
 O [workflow Windows](.github/workflows/windows.yml) compila a versão x64 em um runner Windows, executa testes e verifica instalação silenciosa, integridade do executável, atalho e remoção. O artefato inclui o instalador EXE e seu SHA-256. A publicação de uma release é manual. Veja o [roteiro de validação](docs/validacao.md).
 
 ## Origem e licenças
+
+O fundo do tema DIO usa um quadro do vídeo *Dio Brando JoJo 1920x1080 Live Wallpaper*. A arte e o personagem pertencem aos respectivos titulares. A licença do código não cobre esses elementos.
 
 Esta edição substitui o projeto de chat em Electron. A versão antiga continua na branch [legacy/nepocord-electron](https://github.com/setmeia76/nepocord/tree/legacy/nepocord-electron). As duas edições podem coexistir no computador. O chat antigo tinha contas e mensagens próprias, que não migram para o Discord. A marca e a paleta partem do [Nepocord original](https://github.com/setmeia76/nepocord/tree/e958e6a30808747f6c57beaceba71cb80d017a76).
 

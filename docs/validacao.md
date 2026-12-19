@@ -11,6 +11,19 @@
 7. Confira consumo de memória e CPU com o Gerenciador de Tarefas na mesma máquina em repouso, rolando o histórico e em uma chamada. Registre versão do Windows, GPU, escala e duração. Não publique comparações sem medir os demais clientes com a mesma carga.
 8. Encerre a sessão e o programa, desinstale e verifique o atalho, o diretório de instalação e as preferências preservadas.
 
+## Tema DIO na versão 0.3.0
+
+O teste alternou quatro aberturas da tela de login na ordem Estático, DIO, DIO e Estático. A janela tinha 1120 × 760 pixels, com economia de energia ligada, intensidade de 64% e sorteio desligado. O executável Windows x64 rodou no Wine com Xvfb e llvmpipe. Nesse ambiente a CPU também desenha os gráficos.
+
+| Modo | RSS médio do processo | CPU média em relação a um núcleo |
+| --- | ---: | ---: |
+| Estático | 287,3 MiB | 45,1% |
+| DIO | 297,8 MiB | 62,0% |
+
+O RSS foi medido cinco segundos após a abertura e a CPU nos quatro segundos seguintes. A diferença de 10,5 MiB e 16,9 pontos percentuais se aplica a esse ensaio. O consumo em Windows com GPU dedicada e em chamada pode variar.
+
+A atualização MSI da versão 0.2.1 para a 0.3.0 preservou os arquivos de teste no Wine. A abertura chegou à tela de login. O serviço de QR do Discord estava inacessível nesse ambiente. Conexão com conta real, Spotify e envio de áudio em chamada ainda precisam de validação ao vivo.
+
 ## Memória na versão 0.2.1
 
 Para comparar 0.2.0 e 0.2.1, use o mesmo computador, tamanho de janela, escala, canal, posição de rolagem e configurações de animação. Feche o aplicativo pela bandeja antes de atualizar e use instaladores do mesmo tipo. Espere um minuto em cada etapa. Repita três vezes e compare as medianas do mesmo indicador.
