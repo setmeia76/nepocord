@@ -8,6 +8,7 @@ pub enum Motion {
 	Aurora,
 	Sunset,
 	Prism,
+	Dio,
 }
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SoundPack {
@@ -42,6 +43,8 @@ impl Filter {
 #[serde(default)]
 pub struct Preferences {
 	pub motion: Motion,
+	pub time_stop: bool,
+	pub stop_seconds: u8,
 	pub intensity: u8,
 	pub period: u8,
 	pub economy: bool,
@@ -54,6 +57,8 @@ impl Default for Preferences {
 	fn default() -> Self {
 		Self {
 			motion: Motion::Off,
+			time_stop: true,
+			stop_seconds: 5,
 			intensity: 45,
 			period: 16,
 			economy: true,
@@ -66,7 +71,8 @@ impl Default for Preferences {
 }
 impl Preferences {
 	pub fn valid(self) -> bool {
-		self.intensity <= 100
+		(1..=15).contains(&self.stop_seconds)
+			&& self.intensity <= 100
 			&& (4..=60).contains(&self.period)
 			&& self.mix <= 100
 			&& self.pad_volume <= 100
@@ -82,6 +88,10 @@ pub enum Pad {
 	Drum,
 	Question,
 	Spark,
+	One,
+	Two,
+	Three,
+	Four,
 }
 impl Pad {
 	pub const ALL: [Self; 6] = [
@@ -92,6 +102,13 @@ impl Pad {
 		Self::Question,
 		Self::Spark,
 	];
+	pub const IMPORTED: [Self; 4] = [Self::One, Self::Two, Self::Three, Self::Four];
+	pub fn slot(self) -> Option<usize> {
+		Self::IMPORTED.iter().position(|p| *p == self)
+	}
+	pub fn decode(index: usize) -> Option<Self> {
+		Self::ALL.into_iter().chain(Self::IMPORTED).nth(index)
+	}
 	pub fn notes(self) -> [f32; 4] {
 		match self {
 			Self::Chime => [659., 988., 1318., 0.],
@@ -100,7 +117,45 @@ impl Pad {
 			Self::Drum => [164., 110., 82., 55.],
 			Self::Question => [440., 0., 523., 659.],
 			Self::Spark => [1175., 1568., 1318., 1760.],
+			Self::One | Self::Two | Self::Three | Self::Four => [0.; 4],
 		}
+	}
+}
+
+/// Four call pads and four local cues. Import and IO are desktop responsibilities.
+pub const SLOTS: usize = 8;
+pub const MAX_AUDIO: usize = 4 * 48000;
+pub struct LocalClip {
+	pub name: String,
+	pub pcm: Box<[i16]>,
+}
+impl LocalClip {
+	pub fn sample(&self, index: usize) -> f32 {
+		self.pcm.get(index).copied().unwrap_or(0) as f32 / 32768.
+	}
+}
+use std::sync::{Arc, RwLock};
+static AUDIO: RwLock<[Option<Arc<LocalClip>>; SLOTS]> = RwLock::new([const { None }; SLOTS]);
+pub fn set_audio(slot: usize, clip: Option<LocalClip>) {
+	if let Some(dest) = AUDIO
+		.write()
+		.unwrap_or_else(|e| e.into_inner())
+		.get_mut(slot)
+	{
+		*dest = clip.map(Arc::new);
+	}
+}
+pub fn audio(slot: usize) -> Option<Arc<LocalClip>> {
+	AUDIO.try_read().ok()?.get(slot)?.clone()
+}
+pub fn cue_slot(sound: crate::notification_preferences::Sound) -> Option<usize> {
+	use crate::notification_preferences::Sound;
+	match sound {
+		Sound::UserJoin => Some(4),
+		Sound::UserLeave => Some(5),
+		Sound::Mute => Some(6),
+		Sound::IncomingRing => Some(7),
+		_ => None,
 	}
 }
 

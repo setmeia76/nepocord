@@ -15,6 +15,21 @@ impl Clip {
 		if !(8000..=192000).contains(&rate) || !current() {
 			return Err(());
 		}
+		let slot = match self {
+			Self::Pad(pad) => pad.slot(),
+			Self::Cue(sound, _) => model::studio::cue_slot(sound),
+		};
+		if let Some(custom) = slot.and_then(model::studio::audio) {
+			let len = (custom.pcm.len() * rate as usize).div_ceil(48000);
+			return Ok((0..len)
+				.map(|i| {
+					let x = i as f64 * 48000. / f64::from(rate);
+					let a = custom.sample(x as usize);
+					let b = custom.sample(x as usize + 1);
+					[a + (b - a) * x.fract() as f32; 2]
+				})
+				.collect());
+		}
 		let (notes, pack, repeats) = match self {
 			Self::Pad(pad) => (pad.notes(), SoundPack::Original, 1),
 			Self::Cue(sound, pack) => {

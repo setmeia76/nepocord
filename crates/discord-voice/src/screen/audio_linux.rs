@@ -121,9 +121,12 @@ impl OwnApplication {
 			&& !binary.eq_ignore_ascii_case(&self.binary)
 			&& !crate::screen::own_cpal_client(name, self.pid)
 			&& ![Some(binary), name, app_id].into_iter().flatten().any(|v| {
-				v.len() > 256
-					|| v.to_ascii_lowercase().contains("nepocord")
-					|| v.eq_ignore_ascii_case("rustcord")
+				if v.len() > 256 {
+					return true;
+				}
+				// Older builds and Pulse streams can still carry the upstream name.
+				let label = v.to_ascii_lowercase();
+				label.contains("nepocord") || label.contains("serein") || label == "rustcord"
 			})
 	}
 }
@@ -527,7 +530,7 @@ impl Native {
 			}
 			native.context = pulse::pa_context_new(
 				pulse::pa_mainloop_get_api(native.mainloop),
-				c"Serein screen audio".as_ptr(),
+				c"Nepocord screen audio".as_ptr(),
 			);
 			if native.context.is_null()
 				|| pulse::pa_context_connect(
@@ -645,7 +648,7 @@ impl Capture {
 		let stream = unsafe {
 			pulse::pa_stream_new(
 				native.context,
-				c"Serein isolated screen audio".as_ptr(),
+				c"Nepocord isolated screen audio".as_ptr(),
 				&spec,
 				null(),
 			)
@@ -1393,6 +1396,14 @@ pub(super) fn check_isolation() {
 	assert!(!own.allows(Some("42"), Some("renamed-client"), None, None));
 	assert!(!own.allows(Some("999"), Some("nepocord"), None, None));
 	assert!(!own.allows(Some("999"), Some("other"), Some("Serein call"), None));
+	assert!(!own.allows(Some("999"), Some("other"), Some("Nepocord call"), None));
+	assert!(!own.allows(
+		Some("999"),
+		Some("other"),
+		Some("sErEiN isolated screen audio"),
+		None
+	));
+	assert!(!own.allows(Some("999"), Some("other"), None, Some("org.Serein.Client")));
 	// PipeWire's PulseAudio server reports itself as the process of a proxied CPAL client, so
 	// only the client name still carries our own process ID (issue #1041).
 	assert!(!own.allows(
@@ -1408,12 +1419,7 @@ pub(super) fn check_isolation() {
 		Some("cpal-pulseaudio-999"),
 		None
 	));
-	assert!(!own.allows(
-		Some("999"),
-		Some("other"),
-		None,
-		Some("app.nepocord.rust")
-	));
+	assert!(!own.allows(Some("999"), Some("other"), None, Some("app.nepocord.rust")));
 	assert!(!own.allows(None, Some("game"), None, None));
 	assert!(!own.allows(Some("123"), None, None, None));
 	assert!(own.allows(Some("123"), Some("game"), None, None));

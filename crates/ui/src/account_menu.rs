@@ -339,13 +339,40 @@ impl MessagingUi {
 						.selected
 						.and_then(|id| state.channel(id))
 						.and_then(|c| c.guild);
-					let (_, _, activities, _) = profiles::presence(state, user.id, guild);
+					let (_, _, current, _) = profiles::presence(state, user.id, guild);
+					let mut activities = current.to_vec();
+					if self.own_presence.status != PresenceStatus::Invisible
+						&& state.gateway_connected
+					{
+						let cached = state
+							.presence_for(user.id)
+							.and_then(|p| p.activities.iter().find(|a| profiles::is_spotify(a)));
+						if let Some(track) = self.own_music.as_ref().or(cached)
+							&& !activities.iter().any(profiles::is_spotify)
+						{
+							activities.insert(0, track.clone());
+						}
+					}
+					if self.own_presence.status == PresenceStatus::Invisible {
+						activities.clear();
+					}
+					if activities.is_empty()
+						&& self.share_game_activity
+						&& state.gateway_connected
+						&& self.own_presence.status != PresenceStatus::Invisible
+						&& let Some(name) = self.rpc_summary.as_deref()
+					{
+						ui.label(format!(
+							"{} · {name}",
+							crate::i18n::translate("studio-local-preview")
+						));
+					}
 					if !activities.is_empty() {
 						ui.add_space(8.0);
 						profiles::activity_list(
 							ui,
 							egui::Id::unique(("account-activity", user.id)),
-							activities,
+							&activities,
 							&mut self.avatars,
 							state.demo,
 							(colors.base, colors.muted),

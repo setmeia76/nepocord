@@ -64,6 +64,7 @@ impl ChannelPreferences {
 							.iter()
 							.any(|(other, _)| other == id)
 				})
+			&& self.last_channels.len() <= Self::MAX_LAST_CHANNELS
 			&& self.last_channels.capacity() <= Self::MAX_LAST_CHANNELS * 2
 			&& self
 				.last_channels
@@ -257,6 +258,18 @@ impl ChannelPreferences {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn reject_oversized_recent_history_even_when_capacity_fits() {
+		let mut p = ChannelPreferences::default();
+		for id in 1..=ChannelPreferences::MAX_LAST_CHANNELS as u64 {
+			assert!(p.remember_channel(Id(id), Id(id)));
+		}
+		assert!(p.is_valid());
+		p.last_channels.push((Id(100), Id(101)));
+		assert!(p.last_channels.capacity() <= ChannelPreferences::MAX_LAST_CHANNELS * 2);
+		assert!(!p.is_valid());
+	}
 
 	#[test]
 	fn favorite_guilds_are_bounded_ordered_and_independent_of_channels() {

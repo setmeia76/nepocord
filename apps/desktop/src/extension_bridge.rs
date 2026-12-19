@@ -235,7 +235,7 @@ impl Bridge {
 	}
 
 	/// Deterministic precedence for the bounded installed set. Disabled/failed plugins never publish.
-	pub fn rich_presence(&self) -> Option<&extensions::CustomRichPresence> {
+	fn selected_presence(&self) -> Option<(&str, &extensions::CustomRichPresence)> {
 		self.installed
 			.iter()
 			.filter(|entry| entry.error.is_none() && !self.disabled.contains(&entry.manifest.id))
@@ -247,7 +247,16 @@ impl Bridge {
 			})
 			.filter(|entry| entry.rich_presence.is_some())
 			.min_by_key(|entry| &entry.manifest.id)
-			.and_then(|entry| entry.rich_presence.as_deref())
+			.and_then(|entry| Some((entry.manifest.id.as_str(), entry.rich_presence.as_deref()?)))
+	}
+	pub fn rich_presence(&self) -> Option<&extensions::CustomRichPresence> {
+		self.selected_presence().map(|(_, presence)| presence)
+	}
+	/// Only show a stop button for a request owned by the bundled editor.
+	pub fn custom_rpc_name(&self) -> Option<&str> {
+		self.selected_presence()
+			.filter(|(id, _)| *id == "custom-rpc")
+			.map(|(_, presence)| presence.name.as_str())
 	}
 
 	/// Interface tweaks requested by enabled, working plugins that declare the capability.
@@ -2637,6 +2646,9 @@ mod tests {
 			.capabilities
 			.push(Capability::RichPresence);
 		assert_eq!(bridge.rich_presence().unwrap().name, "Synthetic");
+		assert_eq!(bridge.custom_rpc_name(), None);
+		bridge.installed[0].manifest.id = "custom-rpc".into();
+		assert_eq!(bridge.custom_rpc_name(), Some("Synthetic"));
 		let id = bridge.installed[0].manifest.id.clone();
 		bridge.disabled.insert(id.clone());
 		assert!(bridge.rich_presence().is_none());

@@ -977,7 +977,7 @@ fn resolved_colors(dark: bool, variant: Variant) -> Palette {
 		customize(palette, primary_color())
 	}
 }
-pub use crate::ambience::animate;
+pub use crate::ambience::{animate, frozen};
 pub fn colors(dark: bool, variant: Variant) -> Palette {
 	let mut palette = resolved_colors(dark, variant);
 	crate::ambience::reveal(&mut palette);
@@ -1163,6 +1163,9 @@ pub fn paint_backdrop(ctx: &egui::Context) {
 		[base; 2]
 	});
 	let rect = ctx.content_rect();
+	if crate::ambience::paint_dio(ctx, rect) {
+		return;
+	}
 	let mesh = crate::ambience::animated_mesh(rect, top).unwrap_or_else(|| {
 		let mut mesh = egui::Mesh::default();
 		let mid = Color32::from_rgba_premultiplied(

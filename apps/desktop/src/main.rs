@@ -59,6 +59,7 @@ mod server_settings_demo;
 mod sign_in;
 #[cfg(feature = "demo")]
 mod slash_demo;
+mod sound_library;
 mod spelling;
 mod spotify;
 mod startup;
@@ -1157,6 +1158,7 @@ struct Desktop {
 	demo_video_autoplay: Option<bool>,
 	notifications: platform::notifications::Notifications,
 	notification_runtime: notification_runtime::Runtime,
+	sound_library: sound_library::Library,
 	uploads: uploads::Uploads,
 	interaction_files: interaction_uploads::Files,
 	group_icon: group_icon::GroupIcon,
@@ -2200,6 +2202,13 @@ impl Desktop {
 		if let Some(render_state) = cc.wgpu_render_state.as_ref() {
 			let info = render_state.adapter.get_info();
 			messaging.gpu_adapter = gpu::describe(&info);
+			#[cfg(target_os = "windows")]
+			{
+				messaging.effects_unsupported = info.backend != eframe::wgpu::Backend::Dx12
+					|| eframe::wgpu::Dx12SwapchainKind::from_env().is_some_and(|kind| {
+						!matches!(kind, eframe::wgpu::Dx12SwapchainKind::DxgiFromVisual)
+					});
+			}
 			if gpu::requires_native_title_bar(&info) {
 				messaging.native_title_bar_required = true;
 				eprintln!(
@@ -2906,6 +2915,7 @@ impl Desktop {
 				None
 			},
 			notification_runtime: Default::default(),
+			sound_library: Default::default(),
 			notifications: {
 				let wake = cc.egui_ctx.clone();
 				platform::notifications::Notifications::new(
@@ -3838,7 +3848,7 @@ impl Desktop {
 		self.messaging.discord_activity_sharing_busy = false;
 		self.messaging.discord_activity_sharing_retry = false;
 		let sharing_request = self.messaging.discord_activity_sharing_request.take();
-		let name = self.extensions.rich_presence().map(|p| p.name.as_str());
+		let name = self.extensions.custom_rpc_name();
 		if self.messaging.rpc_summary.as_deref() != name {
 			self.messaging.rpc_summary = name.map(str::to_owned);
 		}
@@ -3951,17 +3961,24 @@ impl Desktop {
 			.as_millis()
 			.min(u128::from(u64::MAX)) as u64;
 		self.registered_games.record(&mut self.messaging, now_ms);
-		// Keep the existing game preview; Spotify fills the activity card while no game is active.
-		if own_activity.is_none() && self.state.gateway_connected {
-			own_activity = self.connection.as_ref().and_then(|connection| {
-				connection
-					.spotify_activity
-					.borrow()
-					.as_ref()
-					.map(|activity| activity.display())
-			});
+		// Keep linked listening alongside a running game. Never publish a local preview.
+		let music = if self.state.gateway_connected
+			&& self.messaging.own_presence.status != model::PresenceStatus::Invisible
+		{
+			self.connection
+				.as_ref()
+				.and_then(|c| c.spotify_activity.borrow().as_ref().map(|a| a.display()))
+		} else {
+			None
+		};
+		let music_changed = self.messaging.own_music != music;
+		if music_changed {
+			self.messaging.own_music = music;
 		}
-		let changed = self.state.set_local_game_activity(own_activity);
+		if own_activity.is_none() {
+			own_activity = self.messaging.own_music.clone();
+		}
+		let changed = self.state.set_local_game_activity(own_activity) || music_changed;
 		if changed
 			|| previous_sharing
 				!= (
@@ -6447,8 +6464,11 @@ impl Desktop {
 			ui::design::apply(ctx);
 			ctx.request_repaint();
 		}
+		self.messaging.effects_pending = !self.transparency_available;
 		let effects = (
-			self.transparency_available,
+			self.transparency_available
+				&& self.messaging.transparency_blur
+				&& !self.messaging.effects_unsupported,
 			self.messaging.transparency,
 			self.messaging.blur,
 		);
@@ -7292,7 +7312,13 @@ impl eframe::App for Desktop {
 			sign_in::SIGN_IN_HEADER_HEIGHT
 		};
 		self.messaging.sync_guild_theme(&ctx, &self.state);
+		let was_frozen = ui::design::frozen();
 		ui::design::animate(&ctx, self.messaging.studio);
+		if was_frozen != ui::design::frozen()
+			&& let Some(state) = frame.wgpu_render_state()
+		{
+			state.renderer.write().monochrome = ui::design::frozen();
+		}
 		self.tray_window.ui(&ctx);
 		// Change native hints before drawing, so the clear color and panel alpha
 		// agree for the whole frame. OS calls happen only when an effect changes.
@@ -8258,6 +8284,8 @@ impl eframe::App for Desktop {
 		self.save_reading_preferences(&ctx);
 		self.sync_own_presence(&ctx);
 		self.sync_game_activity(&ctx);
+		self.sound_library
+			.poll(&self.runtime, &self.window, &ctx, &mut self.messaging);
 		let offline = self.fixture_only || self.state.demo;
 		self.game_mentions
 			.sync(&mut self.state, &self.runtime, &ctx, offline);

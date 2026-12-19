@@ -40,7 +40,7 @@ pub(super) struct Processor {
 	high: f32,
 	hold: f32,
 	sample: u8,
-	clip: Option<(Pad, usize)>,
+	clip: Option<(Pad, usize, Option<std::sync::Arc<model::studio::LocalClip>>)>,
 	generation: u64,
 }
 impl Processor {
@@ -70,9 +70,12 @@ impl Processor {
 		let request = controls.command.swap(0, Ordering::AcqRel);
 		if request != 0
 			&& request >> 8 == generation
-			&& let Some(&pad) = Pad::ALL.get(((request & 255) as usize).wrapping_sub(1))
+			&& let Some(pad) = Pad::decode(((request & 255) as usize).wrapping_sub(1))
 		{
-			self.clip = Some((pad, 0));
+			self.clip = match pad.slot() {
+				Some(slot) => model::studio::audio(slot).map(|clip| (pad, 0, Some(clip))),
+				None => Some((pad, 0, None)),
+			};
 		}
 		if volume == 0 {
 			self.clip = None;
@@ -104,17 +107,23 @@ impl Processor {
 				*value = (dry + (transformed - dry) * wet).clamp(-1., 1.);
 			}
 		}
-		let Some((pad, mut offset)) = self.clip else {
+		let Some((pad, mut offset, custom)) = self.clip.take() else {
 			return audible;
 		};
 		let gain = f32::from(volume) / 100.;
 		for sample in samples {
 			let mic = if audible { *sample } else { 0. };
-			*sample =
-				(mic + gain * tone(SoundPack::Original, pad.notes(), offset, 48000)).clamp(-1., 1.);
+			*sample = (mic
+				+ gain
+					* custom.as_ref().map_or_else(
+						|| tone(SoundPack::Original, pad.notes(), offset, 48000),
+						|c| c.sample(offset),
+					))
+			.clamp(-1., 1.);
 			offset += 1;
 		}
-		self.clip = (offset < 24000).then_some((pad, offset));
+		let length = custom.as_ref().map_or(24000, |c| c.pcm.len());
+		self.clip = (offset < length).then_some((pad, offset, custom));
 		true
 	}
 	fn osc(&mut self, hz: f32) -> f32 {
@@ -148,6 +157,31 @@ mod tests {
 				assert!(frame.iter().all(|s| s.abs() <= 1.));
 			}
 		}
+	}
+	#[test]
+	fn imported_audio_obeys_gate_and_volume() {
+		use model::studio::{LocalClip, set_audio};
+		set_audio(
+			0,
+			Some(LocalClip {
+				name: "sample".into(),
+				pcm: vec![16384; 2500].into_boxed_slice(),
+			}),
+		);
+		let mut fx = Processor::default();
+		let c = Controls::default();
+		c.select(Preferences {
+			pad_volume: 50,
+			..Default::default()
+		});
+		let mut frame = [0.9; 960];
+		c.play(Pad::One, 4);
+		assert!(fx.process(&mut frame, &c, 4, false));
+		assert!(frame.iter().all(|s| *s == 0.25));
+		assert!(!fx.process(&mut frame, &c, 5, false));
+		set_audio(0, None);
+		c.play(Pad::One, 5);
+		assert!(!fx.process(&mut frame, &c, 5, false));
 	}
 	#[test]
 	fn a_pad_cannot_open_the_microphone_or_resume_after_mute() {

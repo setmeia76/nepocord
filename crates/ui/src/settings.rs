@@ -1376,6 +1376,11 @@ impl MessagingUi {
 					&mut self.transparency_blur,
 				);
 				if self.transparency_blur {
+					if self.effects_unsupported {
+						design::hint(ui, "effects-unsupported");
+					} else if self.effects_pending {
+						design::hint(ui, "effects-preview");
+					}
 					design::card_divider(ui);
 					design::slider_row(
 						ui,

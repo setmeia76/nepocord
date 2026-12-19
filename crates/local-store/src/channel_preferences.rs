@@ -7,12 +7,19 @@ impl LocalStore {
 		let value: Option<Option<String>> = self.0.query_row(
 			"SELECT CASE WHEN typeof(value)='text' AND length(CAST(value AS BLOB))<=8192 THEN value ELSE NULL END FROM channel_preferences WHERE account=?1",
 			[account.to_string()], |row| row.get(0)).optional()?;
-		let value = match value {
+		let mut value = match value {
 			None => ChannelPreferences::default(),
 			Some(None) => return Err(StoreError::Incompatible),
 			Some(Some(value)) => serde_json::from_str::<ChannelPreferences>(&value)
 				.map_err(|_| StoreError::Incompatible)?,
 		};
+		// Previous versions checked allocation but accepted 33–64 recent entries.
+		// Keep the newest records without discarding unrelated shortcuts or themes.
+		let limit = ChannelPreferences::MAX_LAST_CHANNELS;
+		let count = value.last_channels.len();
+		if count > limit && count <= limit * 2 {
+			value.last_channels.drain(..count - limit);
+		}
 		if !value.is_valid() {
 			return Err(StoreError::Incompatible);
 		}
@@ -39,6 +46,30 @@ impl LocalStore {
 mod tests {
 	use super::*;
 	use model::{PreferenceEdit, Shortcut};
+
+	#[test]
+	fn legacy_history_keeps_the_latest_channels_and_all_server_favorites() {
+		let store =
+			LocalStore::initialize(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
+		let mut legacy = ChannelPreferences::default();
+		legacy.toggle_guild(Id(7));
+		legacy.set_guild_theme(Id(7), 8);
+		legacy.last_channels = (1..=33).map(|i| (Id(i), Id(i + 100))).collect();
+		assert!(store.save_channel_preferences(Id(5), &legacy).is_err());
+		let json = serde_json::to_string(&legacy).unwrap();
+		store
+			.0
+			.execute(
+				"INSERT INTO channel_preferences(account,value) VALUES(?1,?2)",
+				params!["5", json],
+			)
+			.unwrap();
+		let recovered = store.channel_preferences(Id(5)).unwrap();
+		assert_eq!(recovered.last_channels, legacy.last_channels[1..]);
+		assert_eq!(recovered.guild_theme(Id(7)), Some(8));
+		store.save_channel_preferences(Id(5), &recovered).unwrap();
+		assert_eq!(store.channel_preferences(Id(5)).unwrap(), recovered);
+	}
 
 	#[test]
 	fn server_favorites_fit_the_existing_row_and_do_not_cross_accounts() {

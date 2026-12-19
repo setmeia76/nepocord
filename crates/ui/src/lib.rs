@@ -710,6 +710,10 @@ pub struct MessagingUi {
 	pub voice_deafened: bool,
 	pub voice_processing: model::voice_settings::VoiceProcessing,
 	pub studio: model::studio::Preferences,
+	pub sound_action: Option<(usize, bool)>,
+	pub sound_busy: bool,
+	pub sound_result: Option<&'static str>,
+	pub own_music: Option<model::RichActivity>,
 	pub pad_preview: Option<model::studio::Pad>,
 	pub pad_send: Option<(model::Id, model::studio::Pad)>,
 	pub pad_available: Option<model::Id>,
@@ -814,6 +818,8 @@ pub struct MessagingUi {
 	pub theme_variant_changed: Option<design::Variant>,
 	pub primary_color: Option<[u8; 3]>,
 	pub transparency_blur: bool,
+	pub effects_pending: bool,
+	pub effects_unsupported: bool,
 	pub transparency: u8,
 	pub blur: u8,
 }
@@ -2931,53 +2937,57 @@ impl MessagingUi {
 		};
 		// Reserved under the name and under the list; filled once the list reports its scroll.
 		let mut backdrop = None;
-		egui::Panel::top("sidebar-header")
-			.exact_size(HEADER)
-			.show_separator_line(false)
-			.frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 0)))
-			.show(ui, |ui| {
-				let rect = ui.max_rect();
-				backdrop = Some((
-					(
-						ui.painter().add(egui::Shape::Noop),
-						ui.painter().add(egui::Shape::Noop),
-					),
-					rect.expand2(egui::vec2(16.0, 0.0)),
-				));
-				ui.horizontal_centered(|ui| {
-					if let Some(guild) = self.guild {
-						if self.server_list_hidden() {
-							self.home_button(ui, state, commands, on_banner);
-						}
-						self.server_menu.header(
-							ui,
-							state,
-							guild,
-							title,
-							15.0 * f32::from(self.text_sizes.channels) / 100.0,
-							on_banner,
-						);
-						return;
-					}
-					ui.add(
-						egui::Label::new(
-							design::semibold(
+		// Home already has a direct messages heading above the list. Use
+		// the top row for search and Friends instead of repeating it here.
+		if self.guild.is_some() {
+			egui::Panel::top("sidebar-header")
+				.exact_size(HEADER)
+				.show_separator_line(false)
+				.frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 0)))
+				.show(ui, |ui| {
+					let rect = ui.max_rect();
+					backdrop = Some((
+						(
+							ui.painter().add(egui::Shape::Noop),
+							ui.painter().add(egui::Shape::Noop),
+						),
+						rect.expand2(egui::vec2(16.0, 0.0)),
+					));
+					ui.horizontal_centered(|ui| {
+						if let Some(guild) = self.guild {
+							if self.server_list_hidden() {
+								self.home_button(ui, state, commands, on_banner);
+							}
+							self.server_menu.header(
 								ui,
+								state,
+								guild,
 								title,
 								15.0 * f32::from(self.text_sizes.channels) / 100.0,
+								on_banner,
+							);
+							return;
+						}
+						ui.add(
+							egui::Label::new(
+								design::semibold(
+									ui,
+									title,
+									15.0 * f32::from(self.text_sizes.channels) / 100.0,
+								)
+								.color(colors.text_strong),
 							)
-							.color(colors.text_strong),
-						)
-						.truncate()
-						.selectable(false),
+							.truncate()
+							.selectable(false),
+						);
+					});
+					ui.painter().hline(
+						rect.x_range().expand(16.0),
+						rect.bottom(),
+						egui::Stroke::new(1.0, colors.border.gamma_multiply(rule)),
 					);
 				});
-				ui.painter().hline(
-					rect.x_range().expand(16.0),
-					rect.bottom(),
-					egui::Stroke::new(1.0, colors.border.gamma_multiply(rule)),
-				);
-			});
+		}
 		let under_list = ui.painter().add(egui::Shape::Noop);
 		egui::Frame::new()
 			.inner_margin(egui::Margin {

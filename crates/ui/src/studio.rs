@@ -28,6 +28,42 @@ fn choices<T: Copy + PartialEq>(ui: &mut egui::Ui, selected: &mut T, options: &[
 }
 
 impl MessagingUi {
+	fn import_buttons(&mut self, ui: &mut egui::Ui, slot: usize) {
+		let clip = model::studio::audio(slot);
+		ui.push_id(("import-cue", slot), |ui| {
+			ui.add_enabled_ui(!self.sound_busy, |ui| {
+				ui.horizontal_wrapped(|ui| {
+					if design::button(
+						ui,
+						&tr(if clip.is_some() {
+							"clip-change"
+						} else {
+							"clip-add"
+						}),
+						design::ButtonKind::Outline,
+					)
+					.clicked()
+					{
+						self.sound_action = Some((slot, false));
+						ui.ctx().request_repaint();
+					}
+					if let Some(c) = &clip {
+						if design::button(ui, &tr("clip-delete"), design::ButtonKind::Outline)
+							.clicked()
+						{
+							self.sound_action = Some((slot, true));
+							ui.ctx().request_repaint();
+						}
+						ui.label(format!("{} · {:.1} s", c.name, c.pcm.len() as f32 / 48000.));
+					}
+				})
+			});
+		});
+		design::hint(ui, "clip-help");
+		if let Some(msg) = self.sound_result {
+			design::hint(ui, msg);
+		}
+	}
 	pub(super) fn motion_controls(&mut self, ui: &mut egui::Ui) {
 		design::group(ui, "studio-motion", |ui| {
 			let p = &mut self.studio;
@@ -39,6 +75,7 @@ impl MessagingUi {
 					(Motion::Aurora, "studio-aurora"),
 					(Motion::Sunset, "studio-sunset"),
 					(Motion::Prism, "studio-prism"),
+					(Motion::Dio, "studio-dio"),
 				],
 			);
 			if p.motion != Motion::Off {
@@ -50,6 +87,24 @@ impl MessagingUi {
 					Some("studio-economy-help"),
 					&mut p.economy,
 				);
+			}
+			if p.motion == Motion::Dio {
+				design::switch(ui, "dio-random", Some("dio-odds"), &mut p.time_stop);
+				design::slider_row(ui, "dio-duration", None, &mut p.stop_seconds, 1..=15, " s");
+				let frozen = crate::ambience::frozen();
+				if ui
+					.add_enabled_ui(p.intensity > 0, |ui| {
+						design::button(
+							ui,
+							&tr(if frozen { "dio-resume" } else { "dio-preview" }),
+							design::ButtonKind::Outline,
+						)
+					})
+					.inner
+					.clicked()
+				{
+					crate::ambience::toggle_preview(ui.ctx());
+				}
 			}
 			design::hint(ui, "studio-motion-help");
 		});
@@ -101,6 +156,25 @@ impl MessagingUi {
 					}
 				}
 			});
+			let target = ui.make_persistent_id("local-sound-event");
+			let mut event = ui.data(|d| d.get_temp::<usize>(target)).unwrap_or(4);
+			egui::ComboBox::from_id_salt("which-cue")
+				.selected_text(tr([
+					"studio-join",
+					"studio-leave",
+					"studio-mute",
+					"studio-ring",
+				][event - 4]))
+				.show_ui(ui, |ui| {
+					for (i, k) in ["studio-join", "studio-leave", "studio-mute", "studio-ring"]
+						.iter()
+						.enumerate()
+					{
+						ui.selectable_value(&mut event, i + 4, tr(k));
+					}
+				});
+			ui.data_mut(|d| d.insert_temp(target, event));
+			self.import_buttons(ui, event);
 			if !self.notification_sound_status.is_empty() {
 				design::hint(ui, self.notification_sound_status);
 			}
@@ -124,6 +198,49 @@ impl MessagingUi {
 				(Pad::Spark, "studio-spark"),
 			],
 		);
+		let mut free = None;
+		if let Some(slot) = pad.slot()
+			&& model::studio::audio(slot).is_none()
+		{
+			pad = Pad::Chime;
+		}
+		ui.horizontal_wrapped(|ui| {
+			for (i, button) in Pad::IMPORTED.into_iter().enumerate() {
+				if let Some(clip) = model::studio::audio(i) {
+					ui.push_id(i, |ui| {
+						let label: String = clip.name.chars().take(20).collect();
+						if design::button(
+							ui,
+							&label,
+							if pad == button {
+								design::ButtonKind::Primary
+							} else {
+								design::ButtonKind::Outline
+							},
+						)
+						.on_hover_text(&clip.name)
+						.clicked()
+						{
+							pad = button;
+						}
+					});
+				} else {
+					free.get_or_insert(i);
+				}
+			}
+		});
+		if let Some(index) = pad.slot().or(free) {
+			self.import_buttons(ui, index);
+		}
+		if pad.slot().is_some()
+			&& let Some(index) = free
+			&& ui
+				.add_enabled(!self.sound_busy, egui::Button::new(tr("clip-add")))
+				.clicked()
+		{
+			self.sound_action = Some((index, false));
+			ui.ctx().request_repaint();
+		}
 		ui.data_mut(|d| d.insert_temp(selected, pad));
 		design::slider_row(
 			ui,

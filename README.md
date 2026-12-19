@@ -10,6 +10,12 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 *Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
+## Prévia privada 0.3.0 para Windows x64
+
+O tema opcional **DIO · The World** usa um quadro do vídeo fornecido pelo usuário. A arte não está coberta pela licença do código. Esta prévia inclui o material para uso pessoal. Antes de distribuir uma compilação pública, obtenha permissão para a arte ou substitua o arquivo `assets/ambience/dio.png` por uma imagem de sua autoria.
+
+Os instaladores desta prévia acompanham o código separadamente. Os links da versão pública 0.2.1 abaixo continuam disponíveis para quem usa a edição anterior. Use apenas um formato de instalador e mantenha o mesmo ao atualizar.
+
 ## Menos memória fora de chamadas
 
 A versão 0.2.1 carrega os emojis em blocos de 16 conforme aparecem. Imagens que saíram da tela ficam em cache por até 15 segundos. Quadros de animação sem uso são liberados após 3 segundos. Ao voltar por uma conversa, algumas imagens podem carregar de novo. O visualizador mantém o limite anterior para arquivos abertos em tamanho grande.
@@ -41,7 +47,11 @@ Clique com o botão direito no ícone do servidor e escolha **Adicionar aos favo
 
 Em **Configurações → Aparência**, escolha entre dez paletas. **Nepocord** traz azul-marinho e rosa, **Aurora** combina petróleo e menta e **Amora** usa roxo e lavanda. As três são escuras. Para seguir os modos claro e escuro do Windows, use a paleta **Serein**. Também é possível ajustar cor primária, fonte, tamanho de texto e efeitos de janela.
 
-Em **Aparência → Temas animados**, experimente Aurora, Pôr do sol ou Prisma. Ajuste a intensidade e a duração do ciclo de 4 a 60 segundos. O modo econômico pede uma atualização a cada 100 ms. O movimento pausa quando a janela perde o foco. A opção inicial é Estático.
+Em **Aparência → Temas animados**, experimente Aurora, Pôr do sol, Prisma ou DIO · The World. Ajuste a intensidade e a duração do ciclo de 4 a 60 segundos. O modo econômico pede uma atualização a cada 200 ms no DIO e 100 ms nos demais temas animados. O movimento pausa quando a janela perde o foco. A opção inicial é Estático.
+
+**DIO · The World** mostra a hora local do computador no relógio analógico. O controle de ciclo regula as partículas e o brilho da estrela. A hora acompanha o sistema. O app carrega uma textura ao ativar o tema e a libera ao trocar de fundo. Não há reprodução contínua do vídeo.
+
+Com **Parar o tempo aleatoriamente** ligado e intensidade acima de zero, há uma chance em 100.000 por segundo de animação em foco. **Testar parada do tempo** permite experimentar o efeito com o sorteio desligado. A interface fica em preto e branco e o fundo para por 1 a 15 segundos, com padrão de 5. Use **Retomar o tempo** para encerrar antes. O relógio volta à hora atual. Mensagens, chamadas e mídia continuam funcionando.
 
 Em **Configurações → Temas**, use o criador, importe ou exporte pacotes. Um tema externo ativo tem prioridade sobre as paletas por servidor. Para voltar à troca automática, selecione uma paleta interna em Aparência. Nas mensagens diretas e no editor de aparência vale a configuração geral.
 
@@ -59,13 +69,17 @@ Dentro de uma chamada, clique no botão de atividades. Também é possível abri
 
 Os jogos rodam **no Discord oficial**. O Nepocord abre o [link da atividade](https://docs.discord.com/developers/activities/development-guides/growth-and-referrals) no navegador. Entre na conta se solicitado e selecione a chamada no Discord. A disponibilidade depende da atividade, da conta e das permissões do canal. O atalho não cria convites nem envia mensagens. Se o Discord assumir a chamada, use os controles de voz dele. Os efeitos do Nepocord só processam áudio transmitido por este cliente.
 
+O menu da sua conta pode exibir Spotify e jogo juntos. Para ouvir e exibir uma música, vincule o Spotify em Conexões no Discord, habilite a exibição de atividade e saia do modo Invisível. O cartão depende dos dados de reprodução disponibilizados pela conexão. Uma prévia local não confirma que outras pessoas receberam a presença.
+
 ## Voz e sons
+
+Para importar, escolha um MP3, WAV, FLAC ou OGG de até 4 segundos e 4 MiB, em mono ou estéreo. A conversão para mono de 48 kHz roda fora da interface. Os sons ficam em `sounds` na pasta de dados deste dispositivo e são compartilhados entre as contas locais. Remover um som preserva o arquivo de origem.
 
 Em **Configurações → Voz e Vídeo**, use fones e o teste de microfone para ouvir antes de entrar na chamada.
 
 - **Efeitos de voz** permite escolher Robô, Rádio, Trêmolo, Cristal ou Lo-fi e regular a intensidade. Escolha Natural para desativar. A seta do microfone também abre os controles.
-- **Mesa de sons** tem seis efeitos curtos e volume próprio. **Ouvir só aqui** reproduz uma amostra local. **Tocar na call** mistura o som ao áudio enviado pelo microfone. É preciso estar na chamada, ter permissão para falar e manter o microfone aberto. Se usar aperte para falar, mantenha a tecla pressionada. Silenciar interrompe o efeito.
-- **Sons locais da chamada** muda os alertas de entrada, saída, toque e outros eventos. Compare Original, Vidro, Arcade e Suave. Em **Notificações**, ajuste o volume e os eventos habilitados.
+- **Mesa de sons** tem seis efeitos curtos, quatro espaços para sons pessoais e volume próprio. **Ouvir só aqui** reproduz uma amostra local. **Tocar na call** mistura o som ao áudio enviado pelo microfone. É preciso estar na chamada, ter permissão para falar e manter o microfone aberto. Se usar aperte para falar, mantenha a tecla pressionada. Silenciar interrompe o efeito.
+- **Sons locais da chamada** muda os alertas de entrada, saída, toque e outros eventos. Compare Original, Vidro, Arcade e Suave. Escolha Entrada, Saída, Silenciar ou Toque e use **+ Adicionar som** para definir uma exceção local. Remova a exceção para ouvir o pacote selecionado. Em **Notificações**, ajuste o volume e os eventos habilitados.
 
 As escolhas de som, filtro e animação ficam salvas neste dispositivo. O processamento do filtro é local e não cria gravações.
 

@@ -15,6 +15,7 @@ struct Locals {
     /// 1 to do manual filtering for more predictable kittest snapshot images.
     /// See also https://github.com/emilk/egui/issues/5295
     predictable_texture_filtering: u32,
+    monochrome: vec4<u32>,
 };
 @group(0) @binding(0) var<uniform> r_locals: Locals;
 
@@ -175,6 +176,10 @@ fn fs_main_linear_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {
     // We expect "normal" textures that are NOT sRGB-aware.
     let tex_gamma = sample_texture(in);
     var out_color_gamma = in.color * tex_gamma;
+    if r_locals.monochrome.x != 0u {
+        let luma = dot(out_color_gamma.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        out_color_gamma = vec4<f32>(vec3<f32>(luma), out_color_gamma.a);
+    }
     // Dither the float color down to eight bits to reduce banding.
     // This step is optional for egui backends.
     // Note that dithering is performed on the gamma encoded values,
@@ -192,6 +197,10 @@ fn fs_main_gamma_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {
     // We expect "normal" textures that are NOT sRGB-aware.
     let tex_gamma = sample_texture(in);
     var out_color_gamma = in.color * tex_gamma;
+    if r_locals.monochrome.x != 0u {
+        let luma = dot(out_color_gamma.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        out_color_gamma = vec4<f32>(vec3<f32>(luma), out_color_gamma.a);
+    }
     // Dither the float color down to eight bits to reduce banding.
     // This step is optional for egui backends.
     if r_locals.dithering == 1 {

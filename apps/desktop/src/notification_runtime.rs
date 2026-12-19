@@ -287,6 +287,12 @@ impl Runtime {
 			sound = Some(preview);
 			sounded = None;
 		}
+		// poll plays the local pad instead of the notification on this frame.
+		// A simultaneous desktop alert should still count, but an unheard DM should not.
+		if ui.pad_preview.is_some() {
+			sounded = None;
+			sound = None;
+		}
 		// Only the alert shown and a message sound that actually plays use up a
 		// conversation's one ping.
 		if one_ping {
@@ -507,6 +513,22 @@ mod tests {
 			deliver(&mut runtime, &mut state, &mut ui, true),
 			(true, Some(Sound::Message)),
 			"the first audible DM after Do Not Disturb alerts"
+		);
+
+		// A soundboard preview must not spend a DM ping that never played.
+		let mut runtime = Runtime::default();
+		ui.notifications_enabled = false;
+		ui.pad_preview = Some(model::studio::Pad::Spark);
+		send(&mut state, dm.id);
+		assert_eq!(
+			deliver(&mut runtime, &mut state, &mut ui, true),
+			(false, None)
+		);
+		assert_eq!(ui.pad_preview.take(), Some(model::studio::Pad::Spark));
+		send(&mut state, dm.id);
+		assert_eq!(
+			deliver(&mut runtime, &mut state, &mut ui, true),
+			(false, Some(Sound::Message))
 		);
 
 		// With desktop alerts off, a preview with the same cue replaces the DM's sound and

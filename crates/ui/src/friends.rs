@@ -339,6 +339,8 @@ impl MessagingUi {
 								let mut text =
 									ui.new_child(egui::UiBuilder::new().max_rect(layout.text));
 								text.spacing_mut().item_spacing.y = 1.0;
+								text.spacing_mut().interact_size.y = 0.;
+								text.set_clip_rect(ui.clip_rect().intersect(layout.text));
 								text.add(
 									egui::Label::new(
 										design::semibold(ui, state.user_display_name(user), 15.0)
@@ -674,14 +676,9 @@ impl MessagingUi {
 										if hot { colors.hover } else { colors.chat },
 									);
 								}
-								let mut text = ui.new_child(
-									egui::UiBuilder::new()
-										.max_rect(layout.text)
-										.layout(egui::Layout::top_down(egui::Align::Min)),
-								);
-								text.spacing_mut().item_spacing.y = 1.0;
-								text.spacing_mut().interact_size.y = 0.0;
-								text.horizontal(|ui| {
+								let mut name_line = layout.line(ui, false);
+								{
+									let ui = &mut name_line;
 									ui.spacing_mut().item_spacing.x = 6.0;
 									ui.add(
 										egui::Label::new(
@@ -709,7 +706,7 @@ impl MessagingUi {
 											.selectable(false),
 										);
 									}
-								});
+								}
 								let subtitle = restricted
 									.map(|(_, _, ignored)| {
 										language.text(if *ignored {
@@ -725,7 +722,8 @@ impl MessagingUi {
 											|status| profiles::presence_label(status).to_owned(),
 										)
 									});
-								text.horizontal(|ui| {
+								{
+									let ui = &mut layout.line(ui, true);
 									ui.spacing_mut().item_spacing.x = 4.0;
 									profiles::voice_badge(
 										ui,
@@ -752,7 +750,7 @@ impl MessagingUi {
 										.selectable(false),
 									)
 									.on_hover_text(&subtitle);
-								});
+								}
 								let mut actions = ui.new_child(
 									egui::UiBuilder::new()
 										.max_rect(layout.actions)
@@ -824,6 +822,25 @@ struct RowLayout {
 	actions: egui::Rect,
 }
 impl RowLayout {
+	// Separate fixed lanes keep the presence text inside its virtualized row even
+	// with a tall custom font or a parent that vertically justifies children.
+	fn line(&self, parent: &mut egui::Ui, subtitle: bool) -> egui::Ui {
+		let mut rect = self.text;
+		if subtitle {
+			rect.min.y += 20.;
+		} else {
+			rect.max.y -= 20.;
+		}
+		let mut line = parent.new_child(
+			egui::UiBuilder::new()
+				.max_rect(rect)
+				.layout(egui::Layout::left_to_right(egui::Align::Center)),
+		);
+		line.set_clip_rect(parent.clip_rect().intersect(rect));
+		line.spacing_mut().interact_size.y = 0.;
+		line
+	}
+
 	fn new(rect: egui::Rect, actions: usize) -> Self {
 		let inner = rect.shrink2(vec2(10.0, 0.0));
 		let width = actions as f32 * ACTION + actions.saturating_sub(1) as f32 * ACTION_GAP;

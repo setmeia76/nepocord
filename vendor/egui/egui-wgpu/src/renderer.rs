@@ -151,6 +151,7 @@ struct UniformBuffer {
     ///
     /// See also <https://github.com/emilk/egui/issues/5295>.
     predictable_texture_filtering: u32,
+    monochrome: [u32; 4],
 }
 
 struct SlicedBuffer {
@@ -236,6 +237,8 @@ impl Default for RendererOptions {
 
 /// Renderer for a egui based GUI.
 pub struct Renderer {
+    /// Render UI textures and geometry in grayscale without copying the framebuffer.
+    pub monochrome: bool,
     pipeline: wgpu::RenderPipeline,
 
     /// Draws [`Primitive::Clear`]: overwrites the pixels inside the scissor rect with transparent
@@ -299,6 +302,7 @@ impl Renderer {
             contents: bytemuck::cast_slice(&[UniformBuffer {
                 screen_size_in_points: [0.0, 0.0],
                 dithering: u32::from(options.dithering),
+                monochrome: [0; 4],
                 predictable_texture_filtering: u32::from(options.predictable_texture_filtering),
             }]),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
@@ -541,6 +545,7 @@ impl Renderer {
             uniform_buffer,
             // Buffers on wgpu are zero initialized, so this is indeed its current state!
             previous_uniform_buffer_content: UniformBuffer::zeroed(),
+            monochrome: false,
             buffers_generation: 0,
             uniform_bind_group,
             texture_bind_group_layout,
@@ -1050,6 +1055,7 @@ impl Renderer {
         let uniform_buffer_content = UniformBuffer {
             screen_size_in_points,
             dithering: u32::from(self.options.dithering),
+            monochrome: [u32::from(self.monochrome), 0, 0, 0],
             predictable_texture_filtering: u32::from(self.options.predictable_texture_filtering),
         };
         if uniform_buffer_content != self.previous_uniform_buffer_content {
