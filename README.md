@@ -10,10 +10,16 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 *Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
+## Menos memória fora de chamadas
+
+A versão 0.2.1 carrega os emojis em blocos de 16 conforme aparecem. Imagens que saíram da tela ficam em cache por até 15 segundos. Quadros de animação sem uso são liberados após 3 segundos. Ao voltar por uma conversa, algumas imagens podem carregar de novo. O visualizador mantém o limite anterior para arquivos abertos em tamanho grande.
+
+Confira [como medir o consumo](docs/validacao.md#memória-na-versão-021) no Windows.
+
 ## Instalar
 
-1. Quando a prévia estiver na [página de versões](https://github.com/setmeia76/nepocord/releases), prefira `Nepocord-Rust-0.2.0-Windows-x64.msi`. O pacote `Nepocord-Rust-0.2.0-Windows-x64-Setup.exe` é uma alternativa com assistente em português. Escolha apenas um formato. Para trocar de formato, desinstale o anterior primeiro.
-2. Compare o SHA-256 com a linha correspondente em `SHA256SUMS.txt`. No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.2.0-Windows-x64.msi -Algorithm SHA256`. Esta compilação de avaliação não tem assinatura Authenticode. O Windows pode mostrar um aviso de editor desconhecido.
+1. Quando a prévia estiver na [página de versões](https://github.com/setmeia76/nepocord/releases), prefira `Nepocord-Rust-0.2.1-Windows-x64.msi`. O pacote `Nepocord-Rust-0.2.1-Windows-x64-Setup.exe` é uma alternativa com assistente em português. Escolha apenas um formato. Para trocar de formato, desinstale o anterior primeiro.
+2. Compare o SHA-256 com a linha correspondente em `SHA256SUMS.txt`. No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.2.1-Windows-x64.msi -Algorithm SHA256`. Esta compilação de avaliação não tem assinatura Authenticode. O Windows pode mostrar um aviso de editor desconhecido.
 3. Encerre outras instâncias do Nepocord e execute o instalador. Ele instala apenas para o usuário atual em `%LOCALAPPDATA%\Programs\Nepocord Rust Edition` e cria um atalho no menu Iniciar.
 4. Abra o Nepocord e escolha o método de login. A interface de conversa roda nativamente. Uma janela temporária do sistema pode ser necessária para login ou verificação, incluindo CAPTCHA. Mantenha o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
 

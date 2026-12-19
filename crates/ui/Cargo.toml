@@ -31,6 +31,9 @@ resvg = { version = "=0.48.1", default-features = false }
 spellbook = "=0.4.2"
 whatlang = { version = "=0.18.0", default-features = false }
 
+[build-dependencies]
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+
 [dev-dependencies]
 test-support.workspace = true
 

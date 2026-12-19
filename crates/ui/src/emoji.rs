@@ -3,6 +3,10 @@ use egui::{Context, Image, TextureHandle};
 use image::ImageDecoder;
 use std::sync::OnceLock;
 
+const PAGES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/twemoji.bin"));
+const OFFSETS: &[usize] = include!(concat!(env!("OUT_DIR"), "/twemoji_offsets.rs"));
+const CELLS_PER_PAGE: usize = 16;
+#[cfg(test)]
 const ATLAS: &[u8] = include_bytes!("../../../assets/twemoji/atlas.png");
 const INDEX: &str = include_str!("../../../assets/twemoji/index.tsv");
 const VECTORS: &[u8] = include_bytes!("../../../assets/twemoji/vectors.bin");
@@ -61,21 +65,12 @@ fn entries() -> &'static [(&'static str, usize)] {
 	})
 }
 
-// The bundled RGBA8 PNG decodes directly into its final pixel allocation. Color32's
-// safe byte view is converted from straight alpha before the image reaches egui.
-fn decode_atlas() -> Result<egui::ColorImage, image::ImageError> {
-	let decoder = image::codecs::png::PngDecoder::new(std::io::Cursor::new(ATLAS))?;
-	assert_eq!(
-		decoder.color_type(),
-		image::ColorType::Rgba8,
-		"bundled atlas format"
-	);
-	let (width, height) = decoder.dimensions();
-	assert!(u64::from(width) * u64::from(height) * 4 <= 16 * 1024 * 1024);
-	let mut image = egui::ColorImage::filled(
-		[width as usize, height as usize],
-		egui::Color32::TRANSPARENT,
-	);
+fn decode_page(page: usize) -> Result<egui::ColorImage, image::ImageError> {
+	let bytes = &PAGES[OFFSETS[page]..OFFSETS[page + 1]];
+	let decoder = image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))?;
+	assert_eq!(decoder.color_type(), image::ColorType::Rgba8);
+	assert_eq!(decoder.dimensions(), (512, 32));
+	let mut image = egui::ColorImage::filled([512, 32], egui::Color32::TRANSPARENT);
 	decoder.read_image(image.as_raw_mut())?;
 	for pixel in image.pixels_mut() {
 		let [r, g, b, a] = pixel.to_array();
@@ -84,23 +79,33 @@ fn decode_atlas() -> Result<egui::ColorImage, image::ImageError> {
 	Ok(image)
 }
 
-/// Decode once during application creation, outside the render callback.
+/// Register the index without allocating a 15.75 MiB texture at sign-in.
 pub fn install(ctx: &Context) -> Result<(), image::ImageError> {
-	let texture = ctx.load_texture(
-		"Twemoji 17.0.3",
-		decode_atlas()?,
-		egui::TextureOptions::LINEAR,
-	);
-	ctx.data_mut(|data| data.insert_temp(egui::Id::unique("twemoji"), texture));
 	entries();
+	ctx.data_mut(|data| data.insert_temp(egui::Id::unique("twemoji"), true));
 	Ok(())
 }
 
 pub(crate) fn ready(ctx: &Context) -> bool {
 	ctx.data(|data| {
-		data.get_temp::<TextureHandle>(egui::Id::unique("twemoji"))
-			.is_some()
+		data.get_temp::<bool>(egui::Id::unique("twemoji"))
+			.unwrap_or(false)
 	})
+}
+
+// Images cached in text layouts keep texture IDs. Pin only pages actually used, at
+// most the original atlas size, and keep IDs stable for the lifetime of this context.
+fn page_texture(ctx: &Context, page: usize) -> TextureHandle {
+	let id = egui::Id::unique(("twemoji-page", page));
+	if let Some(texture) = ctx.data(|data| data.get_temp::<TextureHandle>(id)) {
+		return texture;
+	}
+	let texture = ctx.load_texture(
+		"Twemoji 17.0.3",
+		decode_page(page).expect("build-time Twemoji page"),
+		egui::TextureOptions::LINEAR,
+	);
+	ctx.data_mut(|data| data.get_temp_mut_or(id, texture).clone())
 }
 
 pub(crate) fn inline_size(ui: &egui::Ui) -> f32 {
@@ -142,7 +147,6 @@ fn is_slot(glyph: &egui::epaint::text::Glyph) -> bool {
 /// elided by truncation is simply absent from the galley, so no emoji is drawn past the cut.
 pub(crate) fn paint_name_slots(
 	ui: &egui::Ui,
-	atlas: egui::load::SizedTexture,
 	galley: &egui::Galley,
 	pos: egui::Pos2,
 	text: &str,
@@ -158,7 +162,7 @@ pub(crate) fn paint_name_slots(
 			let center = pos
 				+ placed.pos.to_vec2()
 				+ egui::vec2(glyph.pos.x + glyph.advance_width * 0.5, placed.size.y * 0.5);
-			image_cell(atlas, &text[range.clone()], *cell, size).paint_at(
+			image_cell(ui.ctx(), &text[range.clone()], *cell, size).paint_at(
 				ui,
 				egui::Rect::from_center_size(center, egui::Vec2::splat(size)),
 			);
@@ -214,24 +218,19 @@ pub(crate) fn image(ctx: &Context, text: &str, size: f32) -> Option<Image<'stati
 	Some(image_cell(atlas(ctx)?, text, cell, size))
 }
 
-pub(crate) fn atlas(ctx: &Context) -> Option<egui::load::SizedTexture> {
-	let texture = ctx.data(|data| data.get_temp::<TextureHandle>(egui::Id::unique("twemoji")))?;
-	Some((&texture).into())
+pub(crate) fn atlas(ctx: &Context) -> Option<&Context> {
+	ready(ctx).then_some(ctx)
 }
 
-pub(crate) fn image_cell(
-	atlas: egui::load::SizedTexture,
-	text: &str,
-	cell: usize,
-	size: f32,
-) -> Image<'static> {
-	let x = (cell % 64) as f32 * 32.0;
-	let y = (cell / 64) as f32 * 32.0;
+pub(crate) fn image_cell(atlas: &Context, text: &str, cell: usize, size: f32) -> Image<'static> {
+	let texture = page_texture(atlas, cell / CELLS_PER_PAGE);
+	let x = (cell % CELLS_PER_PAGE) as f32;
+	let columns = CELLS_PER_PAGE as f32;
 	let uv = egui::Rect::from_min_max(
-		egui::pos2(x / atlas.size.x, y / atlas.size.y),
-		egui::pos2((x + 32.0) / atlas.size.x, (y + 32.0) / atlas.size.y),
+		egui::pos2(x / columns, 0.0),
+		egui::pos2((x + 1.0) / columns, 1.0),
 	);
-	Image::new((atlas.id, egui::Vec2::splat(size)))
+	Image::new((texture.id(), egui::Vec2::splat(size)))
 		.uv(uv)
 		.alt_text(text)
 }
@@ -381,6 +380,41 @@ mod tests {
 		assert!(name_spans("Mario").is_empty());
 		// Sequences Twemoji lacks stay text, as in chat (a lone 🇮 has its own Twemoji art).
 		assert!(name_spans("Mario 👩\u{200d}🦀").is_empty());
+	}
+
+	#[test]
+	fn emoji_pages_are_loaded_only_once_on_demand() {
+		let ctx = Context::default();
+		let bytes = || {
+			ctx.tex_manager()
+				.read()
+				.allocated()
+				.map(|(_, m)| m.bytes_used())
+				.sum::<usize>()
+		};
+		let before = bytes();
+		install(&ctx).unwrap();
+		assert_eq!(bytes(), before);
+		for cell in [0, 15, 0] {
+			let _ = image_cell(&ctx, "", cell, 16.);
+			assert_eq!(bytes(), before + 65536);
+		}
+		let _ = image_cell(&ctx, "", 16, 16.);
+		assert_eq!(bytes(), before + 2 * 65536);
+	}
+
+	#[test]
+	fn packed_emoji_pages_match_every_original_pixel() {
+		let original = image::load_from_memory(ATLAS).unwrap().into_rgba8();
+		assert_eq!(OFFSETS.len() - 1, original.height() as usize / 32 * 4);
+		for page in 0..OFFSETS.len() - 1 {
+			let pixels = decode_page(page).unwrap();
+			let x = (page % 4 * 512) as u32;
+			let y = (page / 4 * 32) as u32;
+			let expected = image::imageops::crop_imm(&original, x, y, 512, 32).to_image();
+			let expected = egui::ColorImage::from_rgba_unmultiplied([512, 32], &expected);
+			assert!(expected.pixels() == pixels.pixels(), "page {page}");
+		}
 	}
 
 	#[test]

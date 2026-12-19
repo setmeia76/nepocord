@@ -11,6 +11,54 @@
 7. Confira consumo de memória e CPU com o Gerenciador de Tarefas na mesma máquina em repouso, rolando o histórico e em uma chamada. Registre versão do Windows, GPU, escala e duração. Não publique comparações sem medir os demais clientes com a mesma carga.
 8. Encerre a sessão e o programa, desinstale e verifique o atalho, o diretório de instalação e as preferências preservadas.
 
+## Memória na versão 0.2.1
+
+Para comparar 0.2.0 e 0.2.1, use o mesmo computador, tamanho de janela, escala, canal, posição de rolagem e configurações de animação. Feche o aplicativo pela bandeja antes de atualizar e use instaladores do mesmo tipo. Espere um minuto em cada etapa. Repita três vezes e compare as medianas do mesmo indicador.
+
+1. Fora de uma chamada, deixe uma conversa de texto em foco. Registre o conjunto de trabalho privado do processo `nepocord.exe` no Gerenciador de Tarefas.
+2. Role por imagens, GIFs e avatares. Volte a uma parte do canal com texto e repita a medição. Confirme que as imagens voltam ao rolar para cima.
+3. Abra e feche o seletor de emojis. Verifique reações, bandeiras, sequências com tons de pele e nomes com emojis. Minimize para a bandeja, repita a leitura e restaure a janela.
+4. Confirme o funcionamento da chamada, da reprodução de GIFs e da visualização ampliada depois de restaurar a janela.
+
+Também é possível consultar o conjunto privado em MiB no PowerShell com o aplicativo aberto. Este comando apenas lê contadores do Windows.
+
+```powershell
+Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "Name='nepocord'" |
+    Select-Object IDProcess, @{Name='MiB'; Expression={[math]::Round($_.WorkingSetPrivate / 1MB, 1)}}
+```
+
+O consumo pode variar com os servidores, as mensagens e o driver de vídeo. Os limites dos caches são máximos independentes. O Windows decide quando devolver páginas livres ao sistema. Durante a rolagem, uma animação que exceder o espaço disponível pode ficar na imagem estática enquanto aguarda outra tentativa.
+
+### Medições locais sem conta
+
+Em Linux, execute os testes de memória separadamente para medir o processo de cada cenário. A comparação usa o perfil padrão de testes e a mesma versão do compilador nas duas revisões. O teste de GIFs usa `ps` para ler o RSS do processo. Os testes de imagens registram bytes de texturas e quadros retidos. Esses números não equivalem ao conjunto privado do Windows.
+
+```sh
+cargo test --locked -p ui --lib animation_memory_workload -- --ignored --nocapture
+cargo test --locked -p ui --lib still_memory_workload -- --ignored --nocapture
+cargo test --locked -p ui --lib idle_artwork_workload -- --ignored --nocapture
+```
+
+### Resultados da interface
+
+| Cenário | 0.2.0 | 0.2.1 |
+| --- | ---: | ---: |
+| Conversa de texto, RSS após dez quadros | 59,8 MiB | 55,4 MiB |
+| Conversa de texto, pico do RSS | 75,5 MiB | 55,4 MiB |
+| Rolagem com GIFs, RSS após seis segundos | 164,5 MiB | 100,5 MiB |
+| Rolagem com GIFs, pico de quadros e texturas retidos | 115,4 MiB | 50,0 MiB |
+| Imagens estáticas, pico de texturas | 90,0 MiB | 31,5 MiB |
+
+O RSS é a mediana de três execuções por versão em processos isolados no Linux, sem GPU, rede, áudio ou login. As texturas são contabilizadas à parte e não devem ser somadas ao RSS. A cena de texto usou oito mensagens fictícias em português, seis servidores, painel de membros oculto, janela de 1120 × 805 e limite de textura de 8192 pixels. Os dois casos de rolagem usam os testes de carga do repositório. O caso animado percorre 12 GIFs e 60 avatares, com dois GIFs e até 20 membros por tela. Ao final, ambas as versões conservavam 50,0 MiB de quadros e texturas para a conversa. Os limites menores reduziram o pico durante a rolagem. O alocador pode manter páginas já liberadas.
+
+### Aplicativo instalado no Wine 11
+
+A compilação GNU x64 passou por atualização de 0.2.0 para 0.2.1 pelo MSI. O teste verificou o atalho e os arquivos instalados, abriu a tela de login e removeu o cliente preservando dados e um arquivo pessoal de teste. O instalador EXE passou por extração e comparação dos binários. O assistente do EXE não foi executado.
+
+A mediana do RSS da tela de login passou de 301,2 para 282,7 MiB, uma redução de 18,5 MiB. Foram três aberturas por versão com janela de 1120 × 760, amostradas 12 segundos após a janela aparecer. O teste usou OpenGL por software em uma tela virtual no Linux. O resultado inclui esse ambiente de execução e serve para comparar as duas versões nele. A medição com uma conta conectada em Windows real segue pendente.
+
+A suíte isolada no Linux passou em 713 testes de interface e 37 de armazenamento. A suíte normal pula quatro medições de desempenho. Três delas foram executadas separadamente para esta comparação. O teste de emojis confere todos os pixels dos blocos contra o arquivo original e verifica se o carregamento repete alocações.
+
 ## Recursos da versão 0.2.0
 
 - Atualize a partir de 0.1.0, verifique favoritos e preferências. Confirme que o filtro começa em Natural e o fundo em Estático. Teste a velocidade das três animações, perda de foco e restauração da janela.

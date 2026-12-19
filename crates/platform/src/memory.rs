@@ -1,4 +1,4 @@
-//! glibc allocator settings for a long-running client that decodes media on many threads.
+//! Return unused pages after media playback and cache eviction on Windows and glibc.
 //! Other platforms and C libraries keep their defaults.
 
 /// How often freed arena memory is handed back while the client runs.
@@ -84,6 +84,8 @@ fn trim_now() {
 /// Returns freed allocator memory to the system, such as once playback, a poster batch, or
 /// idle artwork eviction ends. Elsewhere this does nothing.
 pub fn release_freed_memory() {
+	#[cfg(windows)]
+	request_windows_trim();
 	#[cfg(all(target_os = "linux", target_env = "gnu"))]
 	{
 		if let Some(signal) = TRIM_SIGNAL.get() {
@@ -93,6 +95,58 @@ pub fn release_freed_memory() {
 			condvar.notify_one();
 		} else {
 			trim_now();
+		}
+	}
+}
+
+// Queue at most one outstanding trim. Large image batches can trigger multiple
+// requests, and optimizing the heap must not block the UI or a playback worker.
+#[cfg(windows)]
+fn request_windows_trim() {
+	use std::sync::{OnceLock, mpsc};
+	static REQUEST: OnceLock<Option<mpsc::SyncSender<()>>> = OnceLock::new();
+	let sender = REQUEST.get_or_init(|| {
+		let (tx, rx) = mpsc::sync_channel(1);
+		std::thread::Builder::new()
+			.name("nepocord-memory".into())
+			.spawn(move || {
+				while rx.recv().is_ok() {
+					trim_windows_heap();
+					std::thread::sleep(std::time::Duration::from_secs(15));
+				}
+			})
+			.ok()
+			.map(|_| tx)
+	});
+	if let Some(sender) = sender {
+		let _ = sender.try_send(());
+	}
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn trim_windows_heap() {
+	use windows::Win32::System::{
+		Memory::{GetProcessHeap, HeapOptimizeResources, HeapSetInformation},
+		SystemServices::{
+			HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, HEAP_OPTIMIZE_RESOURCES_INFORMATION,
+		},
+	};
+	let info = HEAP_OPTIMIZE_RESOURCES_INFORMATION {
+		Version: HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION,
+		Flags: 0,
+	};
+	// SAFETY: the default process heap is valid for the process lifetime. The
+	// versioned input lives through the synchronous call and owns no pointers.
+	// Unsupported heaps can decline. Only already free blocks are reclaimable.
+	unsafe {
+		if let Ok(heap) = GetProcessHeap() {
+			let _ = HeapSetInformation(
+				Some(heap),
+				HeapOptimizeResources,
+				Some(std::ptr::from_ref(&info).cast()),
+				std::mem::size_of_val(&info),
+			);
 		}
 	}
 }

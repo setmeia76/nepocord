@@ -1,4 +1,4 @@
-use super::{Animation, Avatars, GifFrames, REQUESTS, RETRY, paint_texture};
+use super::{Animation, Avatars, GifFrames, IDLE_TEXTURES, REQUESTS, RETRY, paint_texture};
 use egui::{Color32, ColorImage, TextureHandle};
 use std::{
 	collections::HashMap,
@@ -19,9 +19,9 @@ pub const MAX_FRAMES: usize = 240;
 const SIZING: [&str; 7] = [
 	"width", "height", "size", "format", "quality", "animated", "fit",
 ];
-const INLINE_STILL_BYTES: usize = 96 * 1024 * 1024;
+const INLINE_STILL_BYTES: usize = 32 * 1024 * 1024;
 const INLINE_STILLS: usize = 384;
-const INLINE_FRAME_BYTES: usize = 128 * 1024 * 1024;
+const INLINE_FRAME_BYTES: usize = 48 * 1024 * 1024;
 const INLINE_ANIMATIONS: usize = 96;
 const VIEWER_BYTES: usize = 128 * 1024 * 1024;
 const SLOTS: usize = 2048;
@@ -32,8 +32,6 @@ const FADE: Duration = Duration::from_millis(150);
 const CROWDED_RETRY: Duration = Duration::from_secs(30);
 const DIM: f32 = 48.0;
 const SPOILER_BLUR_EDGE: usize = 24;
-// Keep recent scroll-back cheap without retaining a day's inline image textures.
-const IDLE_TEXTURES: Duration = Duration::from_secs(60);
 
 /// Downscales an image to a tiny bounded grid and runs two separable box-blur passes so
 /// GPU bilinear filtering presents a smooth, unrecognizable blurred spoiler preview.
@@ -929,8 +927,16 @@ impl MediaLibrary {
 					let kept = source == keep.0 && held.motion == keep.1 && held.size == keep.2;
 					// A newcomer's other size of the same picture is replaced first, so a sharper
 					// rendition after a resize never waits behind the blurrier one it supersedes.
+					// Decoded frames arrive between passes. Do not protect a GIF that
+					// just left the screen at the expense of a newly visible one.
+					// Stills can also be inserted during layout, before the pass ends.
+					let last_visible = if pool == Pool::Frames {
+						self.swept_pass
+					} else {
+						self.swept_pass.saturating_sub(1)
+					};
 					let rank = (
-						source != keep.0 && held.painted_pass.saturating_add(1) >= self.swept_pass,
+						source != keep.0 && held.painted_pass >= last_visible,
 						held.used,
 					);
 					if !kept && oldest.is_none_or(|(oldest, ..)| rank < oldest) {
@@ -1530,6 +1536,7 @@ mod retention_tests {
 
 		// Scrolling the first card away lets the crowded one play once it retries.
 		library.swept_pass = 10;
+		library.slots.get_mut(&cards[0].source).unwrap().held[0].painted_pass = 9;
 		for card in &cards[1..] {
 			library.slots.get_mut(&card.source).unwrap().held[0].painted_pass = 10;
 		}
