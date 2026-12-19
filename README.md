@@ -18,7 +18,7 @@ Confira [como medir o consumo](docs/validacao.md#memória-na-versão-021) no Win
 
 ## Instalar
 
-1. Quando a prévia estiver na [página de versões](https://github.com/setmeia76/nepocord/releases), prefira `Nepocord-Rust-0.2.1-Windows-x64.msi`. O pacote `Nepocord-Rust-0.2.1-Windows-x64-Setup.exe` é uma alternativa com assistente em português. Escolha apenas um formato. Para trocar de formato, desinstale o anterior primeiro.
+1. Na [prévia 0.2.1](https://github.com/setmeia76/nepocord/releases/tag/v0.2.1), prefira o [instalador MSI](https://github.com/setmeia76/nepocord/releases/download/v0.2.1/Nepocord-Rust-0.2.1-Windows-x64.msi). O [instalador EXE](https://github.com/setmeia76/nepocord/releases/download/v0.2.1/Nepocord-Rust-0.2.1-Windows-x64-Setup.exe) oferece um assistente em português. Escolha apenas um formato. Para trocar de formato, desinstale o anterior primeiro.
 2. Compare o SHA-256 com a linha correspondente em `SHA256SUMS.txt`. No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.2.1-Windows-x64.msi -Algorithm SHA256`. Esta compilação de avaliação não tem assinatura Authenticode. O Windows pode mostrar um aviso de editor desconhecido.
 3. Encerre outras instâncias do Nepocord e execute o instalador. Ele instala apenas para o usuário atual em `%LOCALAPPDATA%\Programs\Nepocord Rust Edition` e cria um atalho no menu Iniciar.
 4. Abra o Nepocord e escolha o método de login. A interface de conversa roda nativamente. Uma janela temporária do sistema pode ser necessária para login ou verificação, incluindo CAPTCHA. Mantenha o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
@@ -102,6 +102,6 @@ O [workflow Windows](.github/workflows/windows.yml) compila a versão x64 em um 
 
 ## Origem e licenças
 
-Esta edição substitui o projeto de chat em Electron na branch de desenvolvimento. A marca e a paleta partem do [Nepocord original](https://github.com/setmeia76/nepocord/tree/e958e6a30808747f6c57beaceba71cb80d017a76).
+Esta edição substitui o projeto de chat em Electron. A versão antiga continua na branch [legacy/nepocord-electron](https://github.com/setmeia76/nepocord/tree/legacy/nepocord-electron). As duas edições podem coexistir no computador. O chat antigo tinha contas e mensagens próprias, que não migram para o Discord. A marca e a paleta partem do [Nepocord original](https://github.com/setmeia76/nepocord/tree/e958e6a30808747f6c57beaceba71cb80d017a76).
 
 O cliente é uma adaptação do [Serein](https://github.com/ViceVerse-cz/Serein/tree/fb2faa47dda757081eb0eef2c2d2f8b6c2183ca0), sob [MIT](LICENSE-MIT) ou [Apache-2.0](LICENSE-APACHE). As mudanças incluem identidade, paletas, atalhos para servidores, temas por servidor, diretórios de dados, atualizações e instalador. O [RustCord](https://github.com/VRonGitHub/RustCord/tree/7658d46aada43ee0cee23c7001d11459cff39b86) foi consultado para comparar recursos e personalização. Nenhum código foi importado diretamente desse repositório. Os componentes de terceiros conservam suas próprias licenças. Consulte [os avisos](THIRD_PARTY_NOTICES.md).
