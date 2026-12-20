@@ -1,4 +1,5 @@
 //! Native backdrops. Animation advances only in focus. The dial follows local wall time.
+mod pulse;
 use egui::{Color32, Context, Mesh, Rect, Stroke, pos2, vec2};
 use model::studio::{Motion, Preferences};
 use std::cell::Cell;
@@ -135,7 +136,7 @@ pub fn animate(ctx: &Context, p: Preferences) {
 	CURRENT.set(f);
 	if let Some(end) = f.stop_until {
 		ctx.request_repaint_after(std::time::Duration::from_secs_f64((end - time).max(0.001)));
-	} else if visible {
+	} else if visible && !p.motion.is_clip() {
 		ctx.request_repaint_after(std::time::Duration::from_millis(
 			if p.economy && p.motion == Motion::Dio {
 				200
@@ -319,7 +320,7 @@ pub(super) fn reveal(p: &mut crate::design::Palette) {
 	let factor = if frame.mode == Motion::Dio {
 		1. - 0.72 * frame.strength.sqrt()
 	} else {
-		1. - 0.46 * frame.strength
+		1. - 0.82 * frame.strength.sqrt()
 	};
 	for layer in [
 		&mut p.base,
@@ -332,46 +333,89 @@ pub(super) fn reveal(p: &mut crate::design::Palette) {
 	}
 }
 
-fn gradient(frame: Frame, rect: Rect, base: Color32) -> Mesh {
-	let light = base.r() as u16 + base.g() as u16 + base.b() as u16 > 390;
-	let colors = match frame.mode {
-		Motion::Aurora => [0x057d88, 0x3840b4, 0x10ac95],
-		Motion::Sunset => [0xd84260, 0x8a2879, 0xe68034],
-		_ => [0x7633bf, 0x0055ca, 0xf04ec1],
-	}
-	.map(|rgb: u32| Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8));
-	let mut mesh = Mesh::default();
-	let t = frame.phase;
-	let blend = if light { 0.44 } else { 0.64 };
-	for y in 0..=8u32 {
-		for x in 0..=12u32 {
-			let u = x as f32 / 12.;
-			let v = y as f32 / 8.;
-			let a = 0.5 + 0.5 * (t + u * 4. + (v * 4. - t).sin()).sin();
-			let b = (0.5 + 0.5 * (t + v * 5. - u * 3.).cos()).powi(2);
-			let color =
-				crate::design::mix(crate::design::mix(colors[0], colors[1], a), colors[2], b);
-			let tint = crate::design::mix(base.to_opaque(), color, blend)
-				.gamma_multiply(f32::from(base.a()) / 255.);
-			mesh.colored_vertex(
-				rect.min + egui::vec2(u * rect.width(), v * rect.height()),
-				tint,
-			);
-			if x > 0 && y > 0 {
-				let i = y * 13 + x;
-				mesh.add_triangle(i - 14, i - 13, i);
-				mesh.add_triangle(i - 14, i, i - 1);
-			}
-		}
-	}
-	mesh
+// Only identifiers cross into the UI. The desktop owns the single GPU texture.
+#[derive(Clone, Copy, Default)]
+struct Media {
+	motion: Motion,
+	texture: Option<(egui::TextureId, egui::Vec2)>,
+	level: f32,
+}
+thread_local! {static MEDIA: Cell<Media> = Cell::new(Media::default());}
+
+pub fn set_backdrop_media(motion: Motion, texture: Option<&egui::TextureHandle>, level: f32) {
+	MEDIA.set(Media {
+		motion,
+		texture: texture.map(|t| (t.id(), t.resolution_vec2())),
+		level: level.clamp(0., 1.),
+	});
 }
 
-pub(super) fn animated_mesh(rect: Rect, base: Color32) -> Option<Mesh> {
+pub(super) fn paint_media(ctx: &Context, rect: Rect) -> bool {
 	let frame = CURRENT.get();
-	(frame.mode != Motion::Off).then(|| gradient(frame, rect, base))
+	let mut media = MEDIA.get();
+	if media.motion != frame.mode {
+		media = Media::default();
+	}
+	if frame.mode == Motion::Pulse {
+		pulse::paint(
+			ctx,
+			rect,
+			frame.phase,
+			frame.strength,
+			media.level,
+			media.texture.map(|v| v.0),
+			frame.economy,
+		);
+		return true;
+	}
+	if !frame.mode.is_clip() || !rect.is_positive() {
+		return false;
+	}
+	let Some((id, size)) = media.texture else {
+		return false;
+	};
+	let painter = ctx.layer_painter(egui::LayerId::background());
+	let (enabled, transparency, _) = crate::design::window_effects();
+	let opacity = if enabled {
+		1. - f32::from(transparency.min(100)) / 100.
+	} else {
+		1.
+	};
+	let uv = crate::avatars::cover_uv(size, rect.size());
+	// Keep bright snow and yellow highlights behind the foreground text.
+	let tint = if frame.mode == Motion::Signalis {
+		255
+	} else {
+		186
+	};
+	painter.image(
+		id,
+		rect,
+		uv,
+		Color32::from_gray(tint).gamma_multiply(opacity),
+	);
+	// Shade the start of chat lines, leaving the artwork clear on the right.
+	let ink =
+		crate::design::colors(ctx.theme() == egui::Theme::Dark, crate::design::variant()).text;
+	let shade = if crate::design::luminance(ink) > 0.35 {
+		Color32::from_black_alpha(140)
+	} else {
+		Color32::from_white_alpha(185)
+	}
+	.gamma_multiply(opacity);
+	let mut veil = Mesh::default();
+	for (u, tint) in [(0., shade), (0.35, shade), (0.72, Color32::TRANSPARENT)] {
+		let x = rect.left() + rect.width() * u;
+		veil.colored_vertex(pos2(x, rect.top()), tint);
+		veil.colored_vertex(pos2(x, rect.bottom()), tint);
+	}
+	for i in [0, 2] {
+		veil.add_triangle(i, i + 1, i + 2);
+		veil.add_triangle(i + 2, i + 1, i + 3);
+	}
+	painter.add(egui::Shape::mesh(veil));
+	true
 }
-
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -419,22 +463,32 @@ mod tests {
 		f.tick(p, 100., true, false, || panic!());
 	}
 	#[test]
-	fn motion_changes_the_mesh_and_reverts_to_zero_work() {
+	fn media_is_scoped_to_the_current_theme() {
+		let ctx = Context::default();
 		let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640., 480.));
-		let base = Color32::from_rgb(6, 8, 24);
-		for mode in [Motion::Aurora, Motion::Sunset, Motion::Prism] {
-			let mut f = Frame {
-				mode,
+		let out = ctx.run_ui(Default::default(), |_| {
+			let tex = ctx.load_texture(
+				"test",
+				egui::ColorImage::filled([2, 2], Color32::WHITE),
+				Default::default(),
+			);
+			let mut p = Preferences {
+				motion: Motion::Giorno,
 				..Default::default()
 			};
-			let a = gradient(f, rect, base);
-			f.phase = 1.;
-			let b = gradient(f, rect, base);
-			assert!(a.is_valid() && b.is_valid());
-			assert_eq!(a.vertices.len(), 117);
-			assert_ne!(a.vertices[7].color, b.vertices[7].color);
-		}
-		animate(&Context::default(), Preferences::default());
-		assert!(animated_mesh(rect, base).is_none());
+			animate(&ctx, p);
+			set_backdrop_media(Motion::Meimei, Some(&tex), 0.);
+			assert!(!paint_media(&ctx, rect));
+			set_backdrop_media(Motion::Giorno, Some(&tex), 0.);
+			assert!(paint_media(&ctx, rect));
+			p.motion = Motion::Pulse;
+			animate(&ctx, p);
+			assert!(paint_media(&ctx, rect));
+			p.intensity = 0;
+			animate(&ctx, p);
+			assert!(!paint_media(&ctx, rect));
+			set_backdrop_media(Motion::Off, None, 0.);
+		});
+		out.drop_without_applying_deltas();
 	}
 }

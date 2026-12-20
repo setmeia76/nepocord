@@ -4211,7 +4211,7 @@ dependencies = [
 
 [[package]]
 name = "nepocord"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "arboard",
  "client-core",
@@ -4232,6 +4232,7 @@ dependencies = [
  "local-store",
  "log",
  "model",
+ "openh264",
  "opus2",
  "platform",
  "png",
@@ -5449,6 +5450,7 @@ dependencies = [
  "wgpu",
  "windows 0.61.3",
  "windows-core 0.61.2",
+ "windows-future 0.2.1",
  "winit",
  "wry",
  "x11-dl",
@@ -9199,7 +9201,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "serde_json",
 ]

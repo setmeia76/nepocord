@@ -4,11 +4,19 @@ use serde::{Deserialize, Serialize};
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Motion {
 	#[default]
+	// Retired gradients should not invalidate the rest of a saved profile.
+	#[serde(alias = "Aurora", alias = "Sunset", alias = "Prism")]
 	Off,
-	Aurora,
-	Sunset,
-	Prism,
 	Dio,
+	Signalis,
+	Giorno,
+	Meimei,
+	Pulse,
+}
+impl Motion {
+	pub fn is_clip(self) -> bool {
+		matches!(self, Self::Signalis | Self::Giorno | Self::Meimei)
+	}
 }
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SoundPack {

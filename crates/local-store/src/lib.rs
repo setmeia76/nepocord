@@ -2534,7 +2534,16 @@ mod tests {
 		let store = LocalStore::initialize(Connection::open_in_memory().unwrap()).unwrap();
 		let mut settings: AppPreferences = serde_json::from_str("{}").unwrap();
 		assert_eq!(settings.studio, Preferences::default());
-		settings.studio.motion = Motion::Prism;
+		for old in ["Aurora", "Sunset", "Prism"] {
+			let migrated: Preferences = serde_json::from_value(serde_json::json!({
+				"motion":old,"mix":23,"battery_indicator":false
+			}))
+			.unwrap();
+			assert_eq!(migrated.motion, Motion::Off);
+			assert_eq!(migrated.mix, 23);
+			assert!(!migrated.battery_indicator);
+		}
+		settings.studio.motion = Motion::Pulse;
 		settings.studio.pack = SoundPack::Glass;
 		settings.studio.filter = Filter::Radio;
 		settings.studio.mix = 93;

@@ -150,8 +150,10 @@ fn load(root: &Path, now: u64) -> Vec<BatteryReading> {
 #[allow(unsafe_code)]
 pub fn current() -> Option<Vec<BatteryReading>> {
 	use windows::{Win32::UI::WindowsAndMessaging::FindWindowW, core::w};
-	// SAFETY: both strings are static and NUL-terminated. No window messages are sent.
-	unsafe { FindWindowW(w!("WirelessBatteryController"), w!("Wireless Battery")) }.ok()?;
+	// Match the controller by class, as the helper's own second-instance
+	// check does. A caption change or an in-progress repaint must not hide it.
+	// SAFETY: static NUL-terminated class name. No window messages are sent.
+	unsafe { FindWindowW(w!("WirelessBatteryController"), None) }.ok()?;
 	let now = SystemTime::now()
 		.duration_since(SystemTime::UNIX_EPOCH)
 		.ok()?

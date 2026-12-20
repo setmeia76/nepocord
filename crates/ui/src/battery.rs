@@ -1,7 +1,21 @@
 //! Sidebar readout. Never draw it in a profile, popover or activity list.
 use crate::{MessagingUi, design};
-use egui::{Align2, FontId, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 use model::studio::BatteryReading;
+
+// Community themes can use transparent hover fills or supply a text
+// color that disappears against their own battery tile.
+fn readable(surface: Color32, ink: Color32, minimum: f32) -> Color32 {
+	let bg = design::luminance(surface) + 0.05;
+	let fg = design::luminance(surface.blend(ink)) + 0.05;
+	if bg.max(fg) >= minimum * bg.min(fg) {
+		ink
+	} else if 1.05 / bg >= bg / 0.05 {
+		Color32::WHITE
+	} else {
+		Color32::BLACK
+	}
+}
 
 fn cells(width: f32, count: usize) -> usize {
 	if width >= 370. {
@@ -54,9 +68,21 @@ impl MessagingUi {
 		description.push_str(&age);
 		response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &description));
 		let active = response.has_focus() || response.hovered();
-		p.rect_filled(rect, 7, if active { colors.hover } else { colors.raised });
+		let mut surface = colors.raised.to_opaque();
+		if active {
+			surface = surface.blend(colors.hover);
+		}
+		let text = readable(surface, colors.text, 4.5);
+		let strong = readable(surface, colors.text_strong, 4.5);
+		let outline = readable(surface, colors.muted, 3.);
+		p.rect_filled(rect, 7, surface);
 		if response.has_focus() {
-			p.rect_stroke(rect, 7, Stroke::new(1.5, colors.accent), StrokeKind::Inside);
+			p.rect_stroke(
+				rect,
+				7,
+				Stroke::new(1.5, readable(surface, colors.accent, 3.)),
+				StrokeKind::Inside,
+			);
 		}
 		let tint = if charging || r.percent > 20 {
 			colors.positive
@@ -64,15 +90,15 @@ impl MessagingUi {
 			colors.danger
 		};
 		let body = Rect::from_center_size(pos2(rect.left() + 16., rect.center().y), vec2(16., 10.));
-		p.rect_stroke(body, 2, Stroke::new(1., colors.muted), StrokeKind::Inside);
+		p.rect_stroke(body, 2, Stroke::new(1., outline), StrokeKind::Inside);
 		p.rect_filled(
 			Rect::from_center_size(body.right_center() + vec2(1., 0.), vec2(2., 4.)),
 			1,
-			colors.muted,
+			outline,
 		);
 		let mut level = body.shrink(2.);
 		level.set_width(level.width() * f32::from(r.percent) / 100.);
-		p.rect_filled(level, 1, tint);
+		p.rect_filled(level, 1, readable(surface, tint, 3.));
 		if charging {
 			let c = body.center();
 			p.add(egui::Shape::line(
@@ -82,7 +108,7 @@ impl MessagingUi {
 					c + vec2(2., 0.),
 					c + vec2(-1., 6.),
 				],
-				Stroke::new(2., colors.text_strong),
+				Stroke::new(2., strong),
 			));
 		}
 		let percent = p.text(
@@ -90,13 +116,13 @@ impl MessagingUi {
 			Align2::RIGHT_CENTER,
 			format!("{}%", r.percent),
 			FontId::new(13., design::semibold_family(ui.ctx())),
-			colors.text_strong,
+			strong,
 		);
 		let left = rect.left() + 31.;
 		let mut job = egui::text::LayoutJob::simple_singleline(
 			name,
 			FontId::new(12., design::medium_family(ui.ctx())),
-			colors.text,
+			text,
 		);
 		job.wrap =
 			egui::text::TextWrapping::truncate_at_width((percent.left() - left - 4.).max(1.));
@@ -104,7 +130,7 @@ impl MessagingUi {
 		p.galley(
 			pos2(left, rect.center().y - label.size().y / 2.),
 			label,
-			colors.text,
+			text,
 		);
 		if response.has_focus() {
 			egui::Tooltip::for_widget(&response).show(|ui| {
@@ -119,6 +145,18 @@ impl MessagingUi {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn custom_theme_changes_cannot_hide_the_charge_label() {
+		for surface in [Color32::BLACK, Color32::WHITE, Color32::from_gray(117)] {
+			for ink in [surface, Color32::TRANSPARENT, Color32::from_white_alpha(32)] {
+				let label = surface.blend(readable(surface, ink, 4.5));
+				let a = design::luminance(label) + 0.05;
+				let b = design::luminance(surface) + 0.05;
+				assert!(a.max(b) >= 4.5 * a.min(b));
+			}
+		}
+	}
 
 	#[test]
 	fn sidebar_is_independent_of_profile_and_never_pushes_past_its_width() {

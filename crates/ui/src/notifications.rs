@@ -3,6 +3,9 @@ use client_core::{Command, State};
 use egui::{Align2, Color32, FontId};
 use model::Id;
 
+#[path = "recent_notifications.rs"]
+mod recent;
+
 /// Fixed width of the server rail column.
 pub(super) const RAIL_WIDTH: f32 = 64.0;
 /// Home, server and folder tiles on the rail.
@@ -307,8 +310,7 @@ impl MessagingUi {
 		self.search.open = false;
 	}
 
-	/// The home tile beside the server name while the rail is hidden. Its right-click menu
-	/// marks everything read, like the tile's.
+	/// The compact home tile shares the rail's right-click inbox.
 	pub(super) fn home_button(
 		&mut self,
 		ui: &mut egui::Ui,
@@ -341,11 +343,11 @@ impl MessagingUi {
 		);
 		let label = crate::i18n::translate("direct-messages");
 		response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
-		let response = response.on_hover_text(&label);
-		response.context_menu(|ui| {
-			ui.set_width(232.0);
-			self.server_menu.all_read_item(ui, state);
-		});
+		let response = response.on_hover_text(format!(
+			"{label}\n{}",
+			crate::i18n::translate("recent-inbox-hint")
+		));
+		self.recent_menu(&response, state, commands);
 		if response.clicked() {
 			self.open_home(state, commands);
 		}
@@ -444,11 +446,11 @@ impl MessagingUi {
 				response.widget_info(|| {
 					egui::WidgetInfo::selected(egui::Role::Button, true, home, label.clone())
 				});
-				design::rail_name(&response, &label);
-				response.context_menu(|ui| {
-					ui.set_width(232.0);
-					self.server_menu.all_read_item(ui, state);
-				});
+				design::rail_name(
+					&response,
+					&format!("{label}\n{}", crate::i18n::translate("recent-inbox-hint")),
+				);
+				self.recent_menu(&response, state, commands);
 				if response.clicked() {
 					self.open_home(state, commands);
 				}

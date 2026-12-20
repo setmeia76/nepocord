@@ -358,3 +358,17 @@ from webview2-com-sys 0.39.1 (x64). The Microsoft Edge WebView2 Runtime is
 a separate system component. Microsoft terms apply to Microsoft's components.
 See https://developer.microsoft.com/microsoft-edge/webview2/ and
 https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution.
+
+## Animated backgrounds in 0.3.3
+
+The project owner supplied the wallpaper sources for the silent loops in
+`assets/ambience`. The Giorno Giovanna loop uses the supplied 15-second
+video. Meimei & Meowl uses a short crossfaded excerpt from the supplied
+wallpaper. The SIGNALIS loop uses the RGB artwork from the supplied ASCII
+wallpaper with a new character rendering and blink animation. The app ships
+no HTML or scripts from that archive. Rights to third-party artwork and
+characters remain with their respective owners. No license for that artwork
+is granted by the source code license.
+
+Pulse uses the local Windows media session thumbnail at runtime. No Spotify
+artwork or audio is bundled. The example cover in the README is fictitious.

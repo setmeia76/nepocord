@@ -112,6 +112,9 @@ mod native {
 }
 
 #[cfg(target_os = "windows")]
+pub(crate) use native::image_path;
+
+#[cfg(target_os = "windows")]
 mod native {
 	use super::{MAX_PATH, MAX_PROCESSES, accept, path_or_image};
 	use windows::Win32::System::RemoteDesktop::{WTS_PROCESS_INFOW, WTSFreeMemory};
@@ -153,7 +156,7 @@ mod native {
 	/// The full image path, read through a handle that grants nothing but limited queries.
 	/// `None` for a process this user may not query, such as one guarded by anti-cheat.
 	#[allow(unsafe_code)]
-	fn image_path(pid: u32) -> Option<String> {
+	pub(crate) fn image_path(pid: u32) -> Option<String> {
 		use windows::{
 			Win32::{
 				Foundation::CloseHandle,

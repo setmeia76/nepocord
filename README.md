@@ -10,11 +10,15 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 *Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
-## [Nepocord 0.3.2 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.2)
+## [Nepocord 0.3.3 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.3)
 
-**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.2/Nepocord-Rust-0.3.2-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.2/Nepocord-Rust-0.3.2-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.2/SHA256SUMS.txt)
+**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.3/Nepocord-Rust-0.3.3-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.3/Nepocord-Rust-0.3.3-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.3/SHA256SUMS.txt)
 
-O indicador do **Wireless Battery** mostra a carga dos periféricos no canto inferior esquerdo, acima dos controles de voz. Ele funciona com o perfil fechado. Ative ou oculte a faixa em **Aparência → Periféricos**. Em **Aparência → Acessibilidade**, escolha alto contraste ou redução de movimento sem perder seu tema.
+Clique com o botão direito no **ícone das DMs** para abrir as **Notificações recentes**. Pelo teclado, dê foco ao ícone e use **Shift+F10**. Escolha uma DM ou menção para ir até a mensagem. Se o Discord informou só a contagem, o atalho abre o canal. O menu mantém até 20 itens na memória da sessão e preserva a opção de marcar tudo como lido. [Veja o menu em uma conversa de demonstração](docs/notificacoes.png).
+
+Em **Aparência → Temas animados**, escolha **Pulso** para ver uma capa quadrada e ondas que respondem à música. Também chegaram **SIGNALIS · ASCII**, **Giorno Giovanna** e **Meimei & Meowl**.
+
+O indicador do **Wireless Battery** mostra a carga dos periféricos no canto inferior esquerdo, acima dos controles de voz. Ele funciona com o perfil fechado e mantém a última leitura recente durante a troca de tema. Uma falha temporária dispara uma nova tentativa em dois segundos. Ative ou oculte a faixa em **Aparência → Periféricos**. Em **Aparência → Acessibilidade**, escolha alto contraste ou redução de movimento sem perder seu tema.
 
 O menu do avatar identifica o **Spotifast** no Windows. Controle a prévia de música em **Atividade e jogos**. As leituras de bateria e a prévia local ficam no seu PC.
 
@@ -33,7 +37,7 @@ Confira [como medir o consumo](docs/validacao.md#memória-na-versão-021) no Win
 ## Instalar
 
 1. Para uma instalação nova, prefira o MSI. O EXE oferece um assistente em português. Escolha um único formato. Para mudar de formato, desinstale a versão anterior primeiro.
-2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.2/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.2-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
+2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.3/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.3-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
 3. Encerre outras instâncias do Nepocord e execute o instalador. Ele instala apenas para o usuário atual em `%LOCALAPPDATA%\Programs\Nepocord Rust Edition` e cria um atalho no menu Iniciar.
 4. Abra o Nepocord e escolha o método de login. A interface de conversa roda nativamente. Uma janela temporária do sistema pode ser necessária para login ou verificação, incluindo CAPTCHA. Mantenha o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
 
@@ -55,7 +59,11 @@ Clique com o botão direito no ícone do servidor e escolha **Adicionar aos favo
 
 Em **Configurações → Aparência**, escolha entre dez paletas. **Nepocord** traz azul-marinho e rosa, **Aurora** combina petróleo e menta e **Amora** usa roxo e lavanda. As três são escuras. Para seguir os modos claro e escuro do Windows, use a paleta **Serein**. Também é possível ajustar cor primária, fonte, tamanho de texto e efeitos de janela.
 
-Em **Aparência → Temas animados**, experimente Aurora, Pôr do sol, Prisma ou DIO · The World. Ajuste a intensidade e a duração do ciclo de 4 a 60 segundos. O modo econômico pede uma atualização a cada 200 ms no DIO e 100 ms nos demais temas animados. O movimento pausa quando a janela perde o foco. A opção inicial é Estático.
+Em **Aparência → Temas animados**, os três novos vídeos substituem os antigos gradientes Aurora, Pôr do sol e Prisma. Quem usava um desses gradientes começa em **Estático** e mantém as outras preferências. A paleta de cores Aurora continua disponível. As animações pausam sem foco. Alto contraste e redução de movimento suspendem os fundos animados sem apagar a escolha.
+
+**Pulso** posiciona a capa no centro da área de conversa, com partículas e ondas na base da janela. Ative **Atividade e jogos → Identificar Spotifast e Spotify** e inicie a reprodução no aplicativo para Windows. A capa depende dos controles de mídia do sistema. Sem imagem, aparece um disco. As ondas reagem aos picos de volume da sessão de áudio identificada. O efeito usa o volume instantâneo, sem calcular o BPM, gravar o áudio ou enviar a capa ao Discord. O navegador e sessões que o Windows não identifica podem ficar sem resposta à música.
+
+Os vídeos **SIGNALIS · ASCII**, **Giorno Giovanna** e **Meimei & Meowl** são loops locais sem áudio. O app reutiliza uma textura e prepara só o próximo quadro. Os vídeos rodam a até 10 quadros por segundo. O modo econômico limita os vídeos e o DIO a 5 e o Pulso a 10. O ajuste de duração de 4 a 60 segundos controla o ciclo visual de Pulso e DIO.
 
 **DIO · The World** mostra a hora local do computador no relógio analógico. O controle de ciclo regula as partículas e o brilho da estrela. A hora acompanha o sistema. O app carrega uma textura ao ativar o tema e a libera ao trocar de fundo. Não há reprodução contínua do vídeo.
 
@@ -65,9 +73,11 @@ Em **Configurações → Temas**, use o criador, importe ou exporte pacotes. Um 
 
 Experimente o [Equinócio](examples/temas/equinocio.serein-extension), um arquivo de exemplo editável com cores claras e escuras. Salve o arquivo original e importe em Temas. O formato compatível com Serein preserva a extensão `.serein-extension`. A [referência do formato](docs/theme-api.md) descreve cores, imagens, espaçamento e bordas. Instale extensões apenas de fontes de confiança e revise as permissões.
 
-| Prisma em uma conversa | Ajustes de animação |
+| Pulso com capa fictícia e volume simulado | SIGNALIS · ASCII |
 | --- | --- |
-| ![Fundo Prisma atrás do chat](docs/prisma.png) | ![Intensidade, duração e modo econômico](docs/movimento.png) |
+| ![Capa quadrada e ondas em uma conversa](docs/pulso.png) | ![Olho em arte ASCII ao fundo](docs/signalis.png) |
+| **Giorno Giovanna** | **Meimei & Meowl** |
+| ![Giorno em uma conversa de demonstração](docs/giorno.png) | ![Meimei e Meowl na neve](docs/meimei.png) |
 
 ## Atividade e jogos
 

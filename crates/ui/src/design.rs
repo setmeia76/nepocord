@@ -987,7 +987,7 @@ fn resolved_colors(dark: bool, variant: Variant) -> Palette {
 		customize(palette, primary_color())
 	}
 }
-pub use crate::ambience::frozen;
+pub use crate::ambience::{frozen, set_backdrop_media};
 /// Resolve accessibility after any guild override. Never overwrite a saved theme.
 pub fn animate(ctx: &egui::Context, mut p: model::studio::Preferences) {
 	let next = (p.high_contrast, p.reduce_motion);
@@ -1230,10 +1230,10 @@ pub fn paint_backdrop(ctx: &egui::Context) {
 		[base; 2]
 	});
 	let rect = ctx.content_rect();
-	if crate::ambience::paint_dio(ctx, rect) {
+	if crate::ambience::paint_media(ctx, rect) || crate::ambience::paint_dio(ctx, rect) {
 		return;
 	}
-	let mesh = crate::ambience::animated_mesh(rect, top).unwrap_or_else(|| {
+	let mesh = {
 		let mut mesh = egui::Mesh::default();
 		let mid = Color32::from_rgba_premultiplied(
 			((top.r() as u16 + bottom.r() as u16) / 2) as u8,
@@ -1248,7 +1248,7 @@ pub fn paint_backdrop(ctx: &egui::Context) {
 		mesh.add_triangle(0, 1, 2);
 		mesh.add_triangle(0, 2, 3);
 		mesh
-	});
+	};
 	ctx.layer_painter(egui::LayerId::background())
 		.add(egui::Shape::mesh(mesh));
 	BACKGROUND_IMAGE.with(|image| {

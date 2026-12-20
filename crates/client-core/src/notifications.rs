@@ -6,8 +6,32 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 const MAX_OBSERVED: usize = 4096;
 const MAX_OBSERVED_BYTES: usize = 128 * 1024;
 const MAX_NOTIFICATIONS: usize = 32;
+const MAX_RECENT: usize = 20;
 const MAX_NOTIFICATION_BYTES: usize = 16 * 1024;
 const MAX_SETTINGS_BYTES: usize = 32 * 1024 * 1024;
+
+/// Short snapshots of incoming mentions and DMs. Kept only in the current session.
+/// They outlive desktop delivery and read acknowledgments, unlike queued alerts.
+struct Recent {
+	channel: Id,
+	message: Id,
+	author: Id,
+	sender: Box<str>,
+	preview: Box<str>,
+	direct: bool,
+	everyone: bool,
+	roles: Box<[Id]>,
+}
+
+/// A precise target for a received notification, or just a channel if the
+/// service supplied a count without the original message.
+pub struct RecentNotification<'a> {
+	pub channel: &'a model::Channel,
+	pub message: Option<Id>,
+	pub sender: &'a str,
+	pub preview: &'a str,
+	pub unread: u32,
+}
 
 pub struct Notification {
 	pub channel: Id,
@@ -59,6 +83,7 @@ pub(crate) struct Activity {
 	/// Channel, message, local mention, service coverage, and proven service contribution at creation.
 	observed: VecDeque<(Id, Id, bool, bool, bool)>,
 	notifications: VecDeque<Notification>,
+	recent: VecDeque<Recent>,
 }
 impl Activity {
 	pub(crate) fn clear_notifications(&mut self) {
@@ -73,11 +98,14 @@ impl Activity {
 		self.observed_counts.remove(&channel);
 		self.observed.retain(|(c, ..)| *c != channel);
 		self.notifications.retain(|n| n.channel != channel);
+		self.recent.retain(|n| n.channel != channel);
 	}
 	pub(crate) fn delete(&mut self, channel: Id, message: Id) {
 		self.observed
 			.retain(|(c, id, ..)| (*c, *id) != (channel, message));
 		self.notifications
+			.retain(|n| (n.channel, n.message) != (channel, message));
+		self.recent
 			.retain(|n| (n.channel, n.message) != (channel, message));
 		if self.observed_counts.contains_key(&channel) {
 			self.recount(channel);
@@ -729,6 +757,91 @@ impl State {
 			0
 		}
 	}
+	// Passive inbox, independent of whether desktop sounds or toasts are enabled.
+	fn inbox_channel(&self, id: Id) -> Option<&model::Channel> {
+		let channel = self.channel(id)?;
+		if !channel.supports_text() || !self.can_read_history(id) {
+			return None;
+		}
+		let hidden = if channel.guild.is_some() {
+			self.muted_for_guild_rail(channel)
+		} else {
+			self.dm_muted(id) == Some(true)
+				|| self.spam_direct(id)
+				|| self.message_request_pending(id)
+				|| channel.recipients.iter().any(|user| {
+					self.user_blocked(user.id) == Some(true)
+						|| self.user_ignored(user.id) == Some(true)
+				})
+		};
+		(!hidden).then_some(channel)
+	}
+
+	/// Only called while the user is looking at the inbox. No history requests
+	/// or timers. Recheck current access, relationships and role membership.
+	pub fn recent_notifications(&self) -> Vec<RecentNotification<'_>> {
+		if self.user.is_none() {
+			return Vec::new();
+		}
+		let activity = &self.read_state.activity;
+		let mut rows = Vec::with_capacity(MAX_RECENT);
+		for item in activity.recent.iter().rev() {
+			let Some(channel) = self.inbox_channel(item.channel) else {
+				continue;
+			};
+			if self.user_blocked(item.author) == Some(true)
+				|| self.user_ignored(item.author) == Some(true)
+				|| !self.mention_matches(item.channel, item.direct, item.everyone, &item.roles)
+			{
+				continue;
+			}
+			rows.push(RecentNotification {
+				channel,
+				message: Some(item.message),
+				sender: &item.sender,
+				preview: &item.preview,
+				unread: u32::from(
+					!self
+						.read_marker(item.channel)
+						.flatten()
+						.is_some_and(|id| id >= item.message),
+				),
+			});
+		}
+		// READY gives us counts but no message IDs for older pings. Never
+		// pretend the channel's latest message was the one that mentioned us.
+		if rows.len() < MAX_RECENT {
+			let mut summaries = std::collections::BinaryHeap::new();
+			for (&id, &count) in &activity.counts {
+				if count == 0 || rows.iter().any(|r| r.channel.id == id) {
+					continue;
+				}
+				let Some(channel) = self.inbox_channel(id) else {
+					continue;
+				};
+				summaries.push(std::cmp::Reverse((
+					self.channel_activity(channel),
+					id,
+					count,
+				)));
+				if summaries.len() > MAX_RECENT - rows.len() {
+					summaries.pop();
+				}
+			}
+			for std::cmp::Reverse((_, id, count)) in summaries.into_sorted_vec() {
+				if let Some(channel) = self.channel(id) {
+					rows.push(RecentNotification {
+						channel,
+						message: None,
+						sender: "",
+						preview: "",
+						unread: count,
+					});
+				}
+			}
+		}
+		rows
+	}
 	pub(crate) fn reconcile_notifications(&mut self) {
 		let activity = &self.read_state.activity;
 		let revoked: BTreeSet<_> = activity
@@ -736,6 +849,7 @@ impl State {
 			.keys()
 			.chain(activity.observed_counts.keys())
 			.copied()
+			.chain(activity.recent.iter().map(|n| n.channel))
 			.chain(
 				activity
 					.notifications
@@ -1155,7 +1269,11 @@ impl State {
 			counts.0 += 1;
 			counts.1 += u32::from(mention);
 		}
-		if !allowed {
+		let remember = mention
+			&& !message.ephemeral
+			&& !message.suppress_notifications
+			&& self.inbox_channel(message.channel).is_some();
+		if !allowed && !remember {
 			return;
 		}
 		let sender = alert_text(self.message_author_name(message), 80, 256);
@@ -1181,6 +1299,35 @@ impl State {
 				text
 			}
 		};
+		if remember {
+			// Up to 20 × (256 sender bytes + 512 preview bytes + 100 role IDs).
+			// Avoid retaining spoiler text or duplicating attachment data.
+			let recent = &mut self.read_state.activity.recent;
+			if recent.len() >= MAX_RECENT {
+				recent.pop_front();
+			}
+			recent.push_back(Recent {
+				channel: message.channel,
+				message: message.id,
+				author: message.author.id,
+				sender: sender.as_str().into(),
+				preview: if display.contains("||") || display.trim().is_empty() {
+					"".into()
+				} else {
+					preview.as_str().into()
+				},
+				direct,
+				everyone: message.mention_everyone,
+				roles: if direct {
+					Box::default()
+				} else {
+					message.mention_roles.as_slice().into()
+				},
+			});
+		}
+		if !allowed {
+			return;
+		}
 		let notification = Notification {
 			channel: message.channel,
 			message: message.id,
@@ -1351,6 +1498,69 @@ mod tests {
 			.apply_notification_preferences(Event::Presence(Some(false)))
 			.unwrap();
 		state
+	}
+	#[test]
+	fn recent_directs_survive_ack_but_not_deletion_mute_or_session_reset() {
+		let mut state = notification_state();
+		state.channels[0].guild = None;
+		state.channels[0].kind = 1;
+		let mut incoming = message(100, 20);
+		incoming.mentions.clear();
+		state.channels[0].recipients = vec![incoming.author.clone()];
+		state.observe_notification(&incoming);
+		state.observe_notification(&incoming);
+		assert!(state.take_notification().is_some());
+		assert_eq!(state.recent_notifications().len(), 1);
+		state
+			.read_state
+			.activity
+			.ack(Id(20), Some(Id(100)), Some(0));
+		assert_eq!(state.recent_notifications()[0].message, Some(Id(100)));
+		state.confirm_dm_muted(Id(20), true).unwrap();
+		assert!(state.recent_notifications().is_empty());
+		state.confirm_dm_muted(Id(20), false).unwrap();
+		state.read_state.activity.delete(Id(20), Id(100));
+		assert!(state.recent_notifications().is_empty());
+		for i in 101..=130 {
+			incoming.id = Id(i);
+			incoming.content = "||hidden||".into();
+			state.observe_notification(&incoming);
+		}
+		let rows = state.recent_notifications();
+		assert_eq!(rows.len(), MAX_RECENT);
+		assert_eq!(rows[0].message, Some(Id(130)));
+		assert!(rows[0].preview.is_empty());
+		state.read_state.reset();
+		assert!(state.recent_notifications().is_empty());
+	}
+	#[test]
+	fn recent_mentions_require_history_and_use_channel_only_for_old_counts() {
+		let mut state = notification_state();
+		state.read_state.activity.set_count(Id(21), 3);
+		assert!(state.recent_notifications().is_empty());
+		state
+			.permissions
+			.guilds
+			.get_mut(&Id(1))
+			.unwrap()
+			.roles
+			.as_mut()
+			.unwrap()[0]
+			.bits |= p::READ_MESSAGE_HISTORY;
+		state.permissions.clear_cache();
+		let mut ordinary = message(100, 20);
+		ordinary.mentions.clear();
+		state.observe_notification(&ordinary);
+		state.observe_notification(&message(101, 20));
+		let rows = state.recent_notifications();
+		assert_eq!(rows.len(), 2);
+		assert_eq!(rows[0].message, Some(Id(101)));
+		assert_eq!(
+			(rows[1].message, rows[1].channel.id, rows[1].unread),
+			(None, Id(21), 3)
+		);
+		state.read_state.activity.forget(Id(20));
+		assert_eq!(state.recent_notifications().len(), 1);
 	}
 	#[test]
 	fn confirmed_dm_mute_and_block_suppress_notifications() {

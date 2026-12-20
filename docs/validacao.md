@@ -11,6 +11,16 @@
 7. Confira consumo de memória e CPU com o Gerenciador de Tarefas na mesma máquina em repouso, rolando o histórico e em uma chamada. Registre versão do Windows, GPU, escala e duração. Não publique comparações sem medir os demais clientes com a mesma carga.
 8. Encerre a sessão e o programa, desinstale e verifique o atalho, o diretório de instalação e as preferências preservadas.
 
+## Temas e notificações na versão 0.3.3
+
+Os testes da interface, do núcleo sem transporte de rede, do modelo, do armazenamento e do áudio passaram em uma compilação local isolada. Foram 1.066 testes e quatro medições de desempenho ignoradas por padrão. O teste de notificações cobre o ícone de DMs na barra normal e na recolhida, além do destino do clique. O núcleo verifica o acesso ao histórico e descarta canais silenciados, mensagens apagadas e dados da sessão anterior.
+
+No Windows x64, os testes de reprodução podem ser executados com `cargo test --locked -p nepocord --bin nepocord -- backdrop::tests`. A verificação isolada com Wine percorreu todos os quadros dos três loops, comparou o primeiro quadro após o reinício e verificou pausa, redução de movimento e recorte da capa. O efeito Pulso usa o medidor da sessão de áudio do player e a miniatura dos controles de mídia do Windows. As capturas do README usam dados simulados.
+
+Para conferir a integração em uma máquina com os aplicativos instalados, abra Wireless Battery e mantenha a janela do Nepocord visível. Alterne entre os vídeos, Pulso, uma paleta de cores e o alto contraste. Confira a faixa acima do avatar. Em Pulso, reproduza uma faixa, troque de álbum e pause cada player separadamente. Observe o recorte da arte, a resposta das ondas ao volume e a volta ao disco neutro quando a sessão parar. Desligue **Identificar Spotifast e Spotify** e verifique se o indicador de bateria continua independente.
+
+A verificação local não incluiu hardware físico, login no Discord ou reprodução real no Spotify e no Spotifast.
+
 ## Tema DIO na versão 0.3.0
 
 O teste alternou quatro aberturas da tela de login na ordem Estático, DIO, DIO e Estático. A janela tinha 1120 × 760 pixels, com economia de energia ligada, intensidade de 64% e sorteio desligado. O executável Windows x64 rodou no Wine com Xvfb e llvmpipe. Nesse ambiente a CPU também desenha os gráficos.

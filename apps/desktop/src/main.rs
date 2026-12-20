@@ -4,6 +4,7 @@ mod access_marks_demo;
 mod app_settings;
 mod audio;
 mod avatars;
+mod backdrop;
 #[cfg(target_os = "windows")]
 mod battery;
 mod cache;
@@ -1183,6 +1184,7 @@ struct Desktop {
 	owner_preview: owner_preview::Probe,
 	#[cfg(target_os = "windows")]
 	battery: battery::Monitor,
+	backdrop: backdrop::Backdrop,
 	uploads: uploads::Uploads,
 	interaction_files: interaction_uploads::Files,
 	group_icon: group_icon::GroupIcon,
@@ -2943,6 +2945,7 @@ impl Desktop {
 			owner_preview: Default::default(),
 			#[cfg(target_os = "windows")]
 			battery: Default::default(),
+			backdrop: Default::default(),
 			notifications: {
 				let wake = cc.egui_ctx.clone();
 				platform::notifications::Notifications::new(
@@ -7134,6 +7137,16 @@ impl eframe::App for Desktop {
 				&& !minimized
 				&& window_visible != Some(false)
 				&& ctx.input(|i| i.viewport().visible() != Some(false)),
+		);
+		self.backdrop.poll(
+			&self.runtime,
+			ctx,
+			self.messaging.studio,
+			active && !self.fixture_only,
+			!hidden_or_closing
+				&& !minimized
+				&& window_visible != Some(false)
+				&& ctx.input(|i| i.focused && i.viewport().visible() != Some(false)),
 		);
 		match media_stop(active, hidden_or_closing, minimized) {
 			MediaStop::Everything => {

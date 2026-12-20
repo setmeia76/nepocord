@@ -75,21 +75,27 @@ impl MessagingUi {
 				&mut p.motion,
 				&[
 					(Motion::Off, "studio-static"),
-					(Motion::Aurora, "studio-aurora"),
-					(Motion::Sunset, "studio-sunset"),
-					(Motion::Prism, "studio-prism"),
+					(Motion::Signalis, "studio-signalis"),
+					(Motion::Giorno, "studio-giorno"),
+					(Motion::Meimei, "studio-meimei"),
+					(Motion::Pulse, "studio-pulse"),
 					(Motion::Dio, "studio-dio"),
 				],
 			);
 			if p.motion != Motion::Off {
 				design::slider_row(ui, "studio-intensity", None, &mut p.intensity, 0..=100, "%");
-				design::slider_row(ui, "studio-cycle", None, &mut p.period, 4..=60, " s");
+				if !p.motion.is_clip() {
+					design::slider_row(ui, "studio-cycle", None, &mut p.period, 4..=60, " s");
+				}
 				design::switch(
 					ui,
 					"studio-economy",
 					Some("studio-economy-help"),
 					&mut p.economy,
 				);
+			}
+			if p.motion == Motion::Pulse {
+				design::hint(ui, "studio-pulse-help");
 			}
 			if p.motion == Motion::Dio {
 				design::switch(ui, "dio-random", Some("dio-odds"), &mut p.time_stop);
@@ -410,12 +416,12 @@ mod tests {
 	#[test]
 	fn signout_discards_live_controls_but_preserves_device_choices() {
 		let mut view = MessagingUi::default();
-		view.studio.motion = Motion::Sunset;
+		view.studio.motion = Motion::Meimei;
 		view.pad_available = Some(model::Id(10));
 		view.pad_send = Some((model::Id(10), Pad::Spark));
 		view.rpc_summary = Some("example".into());
 		view.clear();
-		assert_eq!(view.studio.motion, Motion::Sunset);
+		assert_eq!(view.studio.motion, Motion::Meimei);
 		assert!(
 			view.pad_available.is_none() && view.pad_send.is_none() && view.rpc_summary.is_none()
 		);
