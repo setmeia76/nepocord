@@ -42,6 +42,10 @@ impl Filter {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+	pub high_contrast: bool,
+	pub reduce_motion: bool,
+	pub local_apps: bool,
+	pub battery_indicator: bool,
 	pub motion: Motion,
 	pub time_stop: bool,
 	pub stop_seconds: u8,
@@ -56,6 +60,10 @@ pub struct Preferences {
 impl Default for Preferences {
 	fn default() -> Self {
 		Self {
+			high_contrast: false,
+			reduce_motion: false,
+			local_apps: true,
+			battery_indicator: true,
 			motion: Motion::Off,
 			time_stop: true,
 			stop_seconds: 5,
@@ -220,4 +228,13 @@ mod tests {
 			}
 		}
 	}
+}
+
+/// One recent local sample. Neither hardware identifiers nor file paths cross the UI boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BatteryReading {
+	pub name: String,
+	pub percent: u8,
+	pub charging: bool,
+	pub minutes: u8,
 }

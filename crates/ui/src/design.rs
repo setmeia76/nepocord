@@ -225,6 +225,7 @@ fn parse_hex_color(text: &str) -> Option<u32> {
 }
 thread_local! {
 	// A temporary override belonging only to this UI thread, never written as the global choice.
+	static ACCESS:std::cell::Cell<(bool,bool)>=const{std::cell::Cell::new((false,false))};
 	static GUILD_THEME: std::cell::Cell<Option<Variant>> = const { std::cell::Cell::new(None) };
 }
 pub(crate) fn set_guild_variant(value: Option<Variant>) -> bool {
@@ -592,6 +593,9 @@ pub fn set_background_image(ctx: &egui::Context, image: Option<std::sync::Arc<eg
 }
 
 pub fn has_window_background(ui: &egui::Ui) -> bool {
+	if ACCESS.get().0 {
+		return false;
+	}
 	BACKGROUND_IMAGE.with(|image| image.borrow().is_some())
 		&& EXTENSION_THEME.get().is_some_and(|palettes| {
 			palettes[usize::from(ui.visuals().dark_mode)]
@@ -865,6 +869,9 @@ pub fn row_highlight(ui: &egui::Ui, color: Color32, strength: f32) -> Color32 {
 
 /// A message-area image sits above the chat surface and below message content.
 pub fn paint_chat_background(ui: &egui::Ui, rect: egui::Rect) {
+	if ACCESS.get().0 {
+		return;
+	}
 	let background = EXTENSION_THEME
 		.get()
 		.and_then(|palettes| palettes[usize::from(ui.visuals().dark_mode)].background)
@@ -964,6 +971,9 @@ pub fn theme_sets_accent(dark: bool) -> bool {
 }
 /// Resolve theme and accent colors before applying desktop opacity.
 fn resolved_colors(dark: bool, variant: Variant) -> Palette {
+	if ACCESS.get().0 {
+		return contrast_palette(dark);
+	}
 	let mut palette = builtin_colors(dark, variant);
 	let mut themed_accent = false;
 	if let Some(palettes) = EXTENSION_THEME.get() {
@@ -977,9 +987,63 @@ fn resolved_colors(dark: bool, variant: Variant) -> Palette {
 		customize(palette, primary_color())
 	}
 }
-pub use crate::ambience::{animate, frozen};
+pub use crate::ambience::frozen;
+/// Resolve accessibility after any guild override. Never overwrite a saved theme.
+pub fn animate(ctx: &egui::Context, mut p: model::studio::Preferences) {
+	let next = (p.high_contrast, p.reduce_motion);
+	if ACCESS.replace(next) != next {
+		apply(ctx);
+		ctx.request_repaint();
+	}
+	if p.high_contrast || p.reduce_motion {
+		p.motion = model::studio::Motion::Off;
+	}
+	crate::ambience::animate(ctx, p);
+}
+
+fn contrast_palette(dark: bool) -> Palette {
+	let mut p = builtin_colors(
+		dark,
+		if dark {
+			Variant::Eclipse
+		} else {
+			Variant::Standard
+		},
+	);
+	let (ink, accent, border, muted, link) = if dark {
+		(
+			Color32::WHITE,
+			rgb(0xff94d7),
+			rgb(0x98a4bd),
+			rgb(0xd9e1fa),
+			rgb(0x8cdeff),
+		)
+	} else {
+		(
+			Color32::BLACK,
+			rgb(0x76004a),
+			rgb(0x495270),
+			rgb(0x202540),
+			rgb(0x002675),
+		)
+	};
+	p.text_strong = ink;
+	p.text = ink;
+	p.muted = muted;
+	p.accent = accent;
+	p.border = border;
+	p.link = link;
+	p.accent_text = if dark { Color32::BLACK } else { Color32::WHITE };
+	p.mention_bg = p.selected;
+	p.mention_text = ink;
+	p.backdrop = None;
+	p
+}
 pub fn colors(dark: bool, variant: Variant) -> Palette {
 	let mut palette = resolved_colors(dark, variant);
+	if ACCESS.get().0 {
+		return palette;
+	}
 	crate::ambience::reveal(&mut palette);
 	let (enabled, transparency, _) = window_effects();
 	if enabled && transparency > 0 {
@@ -1148,6 +1212,9 @@ fn opaque_surfaces(mut palette: Palette) -> Palette {
 }
 /// Paint the gradient backdrop behind every panel; a no-op for opaque variants.
 pub fn paint_backdrop(ctx: &egui::Context) {
+	if ACCESS.get().0 {
+		return;
+	}
 	let dark = ctx.theme() == egui::Theme::Dark;
 	let palette = colors(dark, variant());
 	let has_image = BACKGROUND_IMAGE.with(|image| image.borrow().is_some());
@@ -1390,6 +1457,7 @@ pub fn apply(ctx: &egui::Context) {
 	for theme in [egui::Theme::Dark, egui::Theme::Light] {
 		let p = control_colors(theme == egui::Theme::Dark, variant);
 		let mut style = (*ctx.style_of(theme)).clone();
+		style.animation_time = if ACCESS.get().1 { 0.0 } else { 0.2 };
 		style.text_styles.insert(
 			egui::TextStyle::Heading,
 			FontId::new(
@@ -3993,5 +4061,41 @@ mod sign_in_widget_tests {
 			.drop_without_applying_deltas();
 		}
 		set_extension_theme(None);
+	}
+}
+
+#[cfg(test)]
+mod nepo_access_tests {
+	use super::*;
+	#[test]
+	fn high_contrast_is_opaque_and_motion_is_reversible() {
+		let ctx = egui::Context::default();
+		let mut prefs = model::studio::Preferences {
+			high_contrast: true,
+			reduce_motion: true,
+			motion: model::studio::Motion::Dio,
+			..Default::default()
+		};
+		animate(&ctx, prefs);
+		for dark in [false, true] {
+			let p = colors(dark, Variant::Aurora);
+			for surface in [p.base, p.sidebar, p.chat, p.raised, p.selected, p.hover] {
+				assert_eq!(surface.a(), 255);
+				assert!(contrast(p.text, surface) >= 7.);
+				assert!(contrast(p.muted, surface) >= 7.);
+				assert!(contrast(p.accent, surface) >= 4.5);
+			}
+			assert!(contrast(p.accent, p.accent_text) >= 7.);
+		}
+		assert!(!crate::ambience::enabled());
+		assert_eq!(ctx.global_style().animation_time, 0.);
+		prefs.high_contrast = false;
+		animate(&ctx, prefs);
+		assert!(!crate::ambience::enabled());
+		prefs.reduce_motion = false;
+		animate(&ctx, prefs);
+		assert!(crate::ambience::enabled());
+		assert!(ctx.global_style().animation_time > 0.);
+		animate(&ctx, Default::default());
 	}
 }

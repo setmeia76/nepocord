@@ -5663,3 +5663,22 @@ effects-unsupported = On Windows, transparency requires DirectX 12 and system tr
 
 account-local-games = Preview games on this PC
 account-local-games-help = Detect Roblox and registered games while this menu is open, without sending the activity to Discord.
+
+nepo-accessibility = Accessibility
+nepo-contrast = High contrast
+nepo-contrast-help = Increase text and border contrast and use opaque surfaces. Turn off to restore your theme.
+nepo-reduced-motion = Reduce motion
+nepo-reduced-help = Pause animated themes and avatar GIFs and reduce control transitions.
+nepo-paused = Accessibility settings have paused the animated background.
+local-apps = Detect Spotifast and Spotify
+local-apps-help = Show music in your profile menu while the window has focus. The preview stays on this PC. Discord connections are independent.
+wireless-section = Peripherals
+wireless-indicator = Show battery levels in the bottom left corner
+wireless-help = While Wireless Battery is running, show device levels above the voice controls. Hover to see how recently each level was measured. Data stays on this PC.
+local-open = Open
+local-playing = Playing
+local-charge = Charging
+local-device = Device
+local-now = Now
+local-minutes = { $count } min ago
+nepo-manual-update = Manual updates on GitHub

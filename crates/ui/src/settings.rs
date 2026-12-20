@@ -156,7 +156,7 @@ impl Page {
 				"network bypass proxy socks socks5 socks5h http https authentication password goodbyedpi dpi sni fragmentation cloudflare warp doh dns environment system"
 			}
 			Self::Appearance => {
-				"animado movimento animação animated motion appearance customization font typography import ttf otf primary accent hex window effects transparency blur gradient names cosmetics decorations theme dark light system mode zoom scale layout sidebar width people members member list reset colour color preset"
+				"wireless battery bateria periféricos dispositivos acessibilidade acessível contraste reduzir movimento accessibility contrast reduce motion animado movimento animação animated motion appearance customization font typography import ttf otf primary accent hex window effects transparency blur gradient names cosmetics decorations theme dark light system mode zoom scale layout sidebar width people members member list reset colour color preset"
 			}
 			Self::Chat => {
 				"chat messages media reading animate animated gifs autoplay hide image links spoiler spoilers blur blurred reveal confirm confirmation external browser smooth scrolling scroll speed motion trackpad wheel hidden channels channel list reset emoji emojis nitro fake suggestions autocomplete locked emoticons chat box automatically convert timestamps clock times replace find unindent code blocks usernames device indicator authors"
@@ -168,7 +168,7 @@ impl Page {
 				"notifications desktop system alerts overview sounds badges message ring idle away afk timeout lock locked phone mobile push"
 			}
 			Self::Activity => {
-				"atividades presença atividade rich presence rpc extensão game activity playing osu status presence sharing registered games added current game detection detected process program executable rename wrong add hide last played"
+				"spotifast spotify atividades presença atividade rich presence rpc extensão game activity playing osu status presence sharing registered games added current game detection detected process program executable rename wrong add hide last played"
 			}
 			Self::Voice => {
 				"efeitos voz sons chamada mesa soundboard effects filter robot voice video camera preview audio microphone speakers devices volume gain noise suppression push to talk confirm switch switching calls call leave join"
@@ -1338,6 +1338,30 @@ impl MessagingUi {
 			colors.muted,
 		));
 		theme_preference_cards(ui);
+		design::group(ui, "nepo-accessibility", |ui| {
+			design::switch(
+				ui,
+				"nepo-contrast",
+				Some("nepo-contrast-help"),
+				&mut self.studio.high_contrast,
+			);
+			design::switch(
+				ui,
+				"nepo-reduced-motion",
+				Some("nepo-reduced-help"),
+				&mut self.studio.reduce_motion,
+			);
+		});
+		if cfg!(windows) {
+			design::group(ui, "wireless-section", |ui| {
+				design::switch(
+					ui,
+					"wireless-indicator",
+					Some("wireless-help"),
+					&mut self.studio.battery_indicator,
+				);
+			});
+		}
 		self.colour_preset_settings(ui);
 		self.motion_controls(ui);
 		self.custom_font.show(ui);
@@ -1784,6 +1808,16 @@ impl MessagingUi {
 			});
 		});
 		ui.add_space(24.0);
+		if cfg!(windows) {
+			design::group(ui, "studio-local-preview", |ui| {
+				design::switch(
+					ui,
+					"local-apps",
+					Some("local-apps-help"),
+					&mut self.studio.local_apps,
+				);
+			});
+		}
 		design::group(ui, "studio-activities", |ui| {
 			crate::studio::activities(ui, state)
 		});

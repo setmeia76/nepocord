@@ -1494,8 +1494,18 @@ pub(crate) fn presence_badge(
 		mobile,
 		(ring, ring_width),
 	);
-	ui.allocate_rect(presence_badge_rect(rect, mobile), egui::Sense::hover())
-		.on_hover_text(presence_label(status));
+	let description = if mobile {
+		format!(
+			"{} · {}",
+			presence_label(status),
+			crate::i18n::translate("platform-mobile")
+		)
+	} else {
+		presence_label(status).to_string()
+	};
+	let response = ui.allocate_rect(presence_badge_rect(rect, mobile), egui::Sense::hover());
+	response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &description));
+	response.on_hover_text(description);
 }
 
 /// One kind of client session a member can be active from, derived from the

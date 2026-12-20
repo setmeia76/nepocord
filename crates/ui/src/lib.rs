@@ -5,6 +5,7 @@ mod account_menu;
 mod archives;
 mod audio;
 mod badges;
+mod battery;
 mod forwarding;
 mod role_names;
 pub use audio::{AudioCommand, AudioOrigin, AudioState, AudioUi};
@@ -356,6 +357,8 @@ pub const DEFAULT_IDLE_TIMEOUT_SECS: u32 = 10 * 60;
 /// Visible only in the signed-in user's popup. Never a gateway payload.
 #[derive(Default, PartialEq, Eq)]
 pub struct OwnerPreview {
+	pub spotifast: bool,
+	pub spotifast_track: Option<(String, Option<String>)>,
 	pub track: Option<(String, Option<String>)>,
 	pub game: Option<String>,
 }
@@ -363,6 +366,8 @@ pub struct OwnerPreview {
 #[derive(Default)]
 pub struct MessagingUi {
 	pub owner_preview: OwnerPreview,
+	/// Local-only device levels, independent of presence and account popovers.
+	pub battery_levels: Vec<model::studio::BatteryReading>,
 	/// Interface tweaks switched on by enabled plugins.
 	interface_tweaks: std::sync::Arc<std::collections::BTreeSet<extensions::InterfaceTweak>>,
 	poll_creator: polls::Creator,
@@ -6633,7 +6638,10 @@ impl MessagingUi {
 								bottom: 8,
 							}),
 					)
-					.show(ui, |ui| self.account_card(ui, state, &mut commands));
+					.show(ui, |ui| {
+						self.battery_strip(ui);
+						self.account_card(ui, state, &mut commands);
+					});
 				if hidden {
 					// Previous/Next Server still follow the folder order the rail would load.
 					self.request_guild_folders(state, &mut commands);

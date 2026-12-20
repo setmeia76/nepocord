@@ -10,17 +10,19 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 *Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
-A revisão **0.3.1** corrige o indicador da barra de servidores e acrescenta uma prévia local de Spotify e Roblox no menu da conta. Consulte a [comparação com o RustCord e o roteiro de teste no Windows](docs/rustcord-0.4.51.md).
+## [Nepocord 0.3.2 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.2)
 
-## [Nepocord 0.3.0 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.0)
+**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.2/Nepocord-Rust-0.3.2-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.2/Nepocord-Rust-0.3.2-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.2/SHA256SUMS.txt)
 
-**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/Nepocord-Rust-0.3.0-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/Nepocord-Rust-0.3.0-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/SHA256SUMS.txt) · [Ver o tema em movimento](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/Nepocord-DIO.mp4)
+O indicador do **Wireless Battery** mostra a carga dos periféricos no canto inferior esquerdo, acima dos controles de voz. Ele funciona com o perfil fechado. Ative ou oculte a faixa em **Aparência → Periféricos**. Em **Aparência → Acessibilidade**, escolha alto contraste ou redução de movimento sem perder seu tema.
 
-Esta versão traz o tema opcional **DIO · The World**, quatro espaços para sons próprios na mesa e alertas locais personalizáveis. O menu da conta pode mostrar Spotify e jogo juntos. Ao atualizar, mantenha o formato do instalador anterior.
+O menu do avatar identifica o **Spotifast** no Windows. Controle a prévia de música em **Atividade e jogos**. As leituras de bateria e a prévia local ficam no seu PC.
+
+A versão inclui as correções de navegação, Spotify e Roblox da [revisão 0.3.1](docs/rustcord-0.4.51.md). Veja [como conferir as integrações, os limites e as mudanças do Serein e do RustCord](docs/compatibilidade-0.3.2.md).
 
 ![Prévia do tema DIO com relógio dourado e pôr do sol em uma conversa fictícia](docs/dio.png)
 
-O fundo estático continua sendo o padrão. Veja [as medições de desempenho e os limites dos testes](docs/validacao.md#tema-dio-na-versão-030).
+O fundo estático continua sendo o padrão. Veja [o tema DIO em movimento](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/Nepocord-DIO.mp4) e [as medições de desempenho e os limites dos testes](docs/validacao.md#tema-dio-na-versão-030).
 
 ## Menos memória fora de chamadas
 
@@ -31,11 +33,11 @@ Confira [como medir o consumo](docs/validacao.md#memória-na-versão-021) no Win
 ## Instalar
 
 1. Para uma instalação nova, prefira o MSI. O EXE oferece um assistente em português. Escolha um único formato. Para mudar de formato, desinstale a versão anterior primeiro.
-2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.0/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.0-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
+2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.2/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.2-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
 3. Encerre outras instâncias do Nepocord e execute o instalador. Ele instala apenas para o usuário atual em `%LOCALAPPDATA%\Programs\Nepocord Rust Edition` e cria um atalho no menu Iniciar.
 4. Abra o Nepocord e escolha o método de login. A interface de conversa roda nativamente. Uma janela temporária do sistema pode ser necessária para login ou verificação, incluindo CAPTCHA. Mantenha o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
 
-Para atualizar, feche o programa e instale a versão seguinte do mesmo formato. O atualizador do Serein foi desativado. Para remover, desative a inicialização automática nas configurações, encerre a sessão, saia também pelo ícone da bandeja e use **Configurações → Aplicativos → Nepocord Rust Edition**. A desinstalação preserva o cache e as preferências. Em um computador compartilhado, encerre a sessão antes de remover e apague os dados locais somente se quiser perder esses dados.
+Para atualizar, feche o programa e instale a versão seguinte do mesmo formato. O Nepocord usa atualizações manuais pelo GitHub. Para remover, desative a inicialização automática nas configurações, encerre a sessão, saia também pelo ícone da bandeja e use **Configurações → Aplicativos → Nepocord Rust Edition**. A desinstalação preserva o cache e as preferências. Em um computador compartilhado, encerre a sessão antes de remover e apague os dados locais somente se quiser perder esses dados.
 
 ## Servidores favoritos
 

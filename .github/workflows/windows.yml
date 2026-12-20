@@ -31,6 +31,8 @@ jobs:
           cargo --version
       - name: Testar preferências, armazenamento e interface
         run: cargo test --locked -p model -p local-store -p ui --lib --no-fail-fast
+      - name: Testar as leituras locais do Wireless Battery e do Spotify
+        run: cargo test --locked -p platform --lib -- wireless_battery::tests spotify_session::tests
       - name: Testar os efeitos de voz
         run: cargo test --locked -p discord-voice --lib audio::studio::tests
       - name: Testar a extensão de atividade

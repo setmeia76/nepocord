@@ -19,7 +19,8 @@ impl MessagingUi {
 			return;
 		}
 		self.reading_preferences = value;
-		self.avatars.set_animation(value.animate_gifs);
+		self.avatars
+			.set_animation(value.animate_gifs && !self.studio.reduce_motion);
 		self.reading_sidebar_applied = None;
 		let zoom = f32::from(value.zoom_percent) / 100.0;
 		if (ctx.zoom_factor() - zoom).abs() > 0.001 {
@@ -33,7 +34,7 @@ impl MessagingUi {
 	/// Called once per desktop frame, before loading preferences, including on sign-in.
 	pub fn sync_reading_zoom(&mut self, ctx: &egui::Context) {
 		self.avatars
-			.set_animation(self.reading_preferences.animate_gifs);
+			.set_animation(self.reading_preferences.animate_gifs && !self.studio.reduce_motion);
 		if std::mem::take(&mut self.reading_zoom_pending) {
 			return;
 		}

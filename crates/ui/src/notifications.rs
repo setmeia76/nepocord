@@ -416,6 +416,14 @@ impl MessagingUi {
 					colors.text.lerp_to_gamma(colors.accent_text, lit),
 				);
 				rail_indicator(ui, response.id, rect, home, hovered, false);
+				if response.has_focus() {
+					ui.painter().rect_stroke(
+						rect.expand(2.),
+						radius + 2,
+						egui::Stroke::new(2., colors.text_strong),
+						egui::StrokeKind::Outside,
+					);
+				}
 				let (friends, messages) = if crate::interface_tweaks::on(
 					ui.ctx(),
 					extensions::InterfaceTweak::HiddenRequestCounts,

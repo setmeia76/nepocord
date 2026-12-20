@@ -231,7 +231,9 @@ impl MessagingUi {
 			started_at: None,
 			ends_at: None,
 		};
-		if !activities.iter().any(profiles::is_spotify)
+		if self.studio.local_apps
+			&& self.owner_preview.spotifast_track.is_none()
+			&& !activities.iter().any(profiles::is_spotify)
 			&& let Some((title, artist)) = &self.owner_preview.track
 		{
 			rows.push(row(
@@ -251,6 +253,29 @@ impl MessagingUi {
 		}
 		rows.retain(model::RichActivity::valid);
 		rows
+	}
+
+	/// Local applications are distinct from public Discord activities.
+	/// Keep player detection visible even when linked Spotify already supplies the song.
+	fn local_player(&self, ui: &mut egui::Ui, activities: &[model::RichActivity]) {
+		let preview = &self.owner_preview;
+		let lang = self.language;
+		if preview.spotifast {
+			let title = match &preview.spotifast_track {
+				Some((song, _))
+					if activities.iter().any(|a| {
+						profiles::is_spotify(a) && a.details.as_deref() == Some(song.as_str())
+					}) =>
+				{
+					lang.text("local-playing")
+				}
+				Some((song, artist)) => artist
+					.as_ref()
+					.map_or_else(|| song.clone(), |a| format!("{song} – {a}")),
+				None => lang.text("local-open"),
+			};
+			ui.add(egui::Label::new(format!("Spotifast · {title}")).wrap());
+		}
 	}
 
 	pub(super) fn account_menu(
@@ -453,9 +478,15 @@ impl MessagingUi {
 					}
 					if self.preview_scope(state).is_some() {
 						let rows = self.preview_rows(state, &activities);
-						if !rows.is_empty() {
+						let player = self.studio.local_apps && self.owner_preview.spotifast;
+						if player || !rows.is_empty() {
 							ui.add_space(6.);
 							design::hint(ui, "studio-local-preview");
+							if player {
+								self.local_player(ui, &activities);
+							}
+						}
+						if !rows.is_empty() {
 							profiles::activity_list(
 								ui,
 								egui::Id::unique(("local-account", user.id)),
@@ -472,7 +503,7 @@ impl MessagingUi {
 								ui.checkbox(&mut self.account_menu.local_games, label)
 									.on_hover_text(self.language.text("account-local-games-help"));
 							}
-							if activities.is_empty() && rows.is_empty() {
+							if activities.is_empty() && rows.is_empty() && !player {
 								let key = if self.share_game_activity {
 									"settings-activity-looking"
 								} else {
@@ -1400,10 +1431,17 @@ mod tests {
 		view.owner_preview = crate::OwnerPreview {
 			game: Some("ROBLOX".into()),
 			track: Some(("Song".into(), Some("Artist".into()))),
+			..Default::default()
 		};
 		assert!(view.preview_rows(&state, &[]).is_empty());
 		view.preview_account_menu(state.generation);
 		assert_eq!(view.preview_rows(&state, &[]).len(), 1);
+		view.studio.local_apps = false;
+		assert!(view.preview_rows(&state, &[]).is_empty());
+		view.studio.local_apps = true;
+		view.owner_preview.spotifast_track = Some(("Song".into(), None));
+		assert!(view.preview_rows(&state, &[]).is_empty());
+		view.owner_preview.spotifast_track = None;
 		view.account_menu.local_games = true;
 		let rows = view.preview_rows(&state, &[]);
 		assert_eq!(rows.len(), 2);

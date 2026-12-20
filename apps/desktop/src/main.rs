@@ -4,6 +4,8 @@ mod access_marks_demo;
 mod app_settings;
 mod audio;
 mod avatars;
+#[cfg(target_os = "windows")]
+mod battery;
 mod cache;
 #[cfg(all(debug_assertions, feature = "demo"))]
 mod camera_gateway_demo;
@@ -68,7 +70,7 @@ mod startup;
 mod sticker_upload;
 mod toggle_setting;
 mod tray_window;
-mod updater;
+
 mod uploads;
 mod video;
 mod voice;
@@ -726,30 +728,46 @@ fn demo_plugin_interface() -> ui::PluginInterface {
 		},
 	}
 }
-/// Offline updater flow and settings rendering; never opens an account or installs a package.
+/// Offline controls used by the demo. Production updates are manual through GitHub.
+#[cfg(feature = "demo")]
+fn demo_update(view: &mut ui::updates::Updates) {
+	view.supported = true;
+	if std::mem::take(&mut view.check_requested) {
+		view.available = true;
+		view.ready = false;
+		view.log = vec![ui::updates::LogEntry {
+			version: "99.0.0".into(),
+			date: String::new(),
+			sections: vec![("Demo".into(), vec!["Offline update preview".into()])],
+		}];
+		view.status = "Nepocord 99.0.0 · Demo".into();
+	}
+	if std::mem::take(&mut view.download_requested) && view.available {
+		view.ready = true;
+		view.status = "Offline preview · No download".into();
+	}
+	if std::mem::take(&mut view.restart_requested) && view.ready {
+		view.status = "Offline preview · No restart".into();
+	}
+}
+
 #[cfg(feature = "demo")]
 fn demo_check_updates() {
-	updater::debug_check().expect("offline updater validation");
 	let ctx = egui::Context::default();
 	ui::fonts::install(&ctx);
 	ui::design::apply(&ctx);
-	let runtime = tokio::runtime::Builder::new_current_thread()
-		.enable_all()
-		.build()
-		.unwrap();
-	let mut updater = updater::Updater::new(true, None);
 	let mut messaging = ui::MessagingUi::default();
 	messaging.build.version = env!("CARGO_PKG_VERSION");
 	messaging.updates.auto_update = false;
 	messaging.updates.check_requested = true;
-	assert!(!updater.sync(&ctx, &runtime, &mut messaging.updates, false));
+	demo_update(&mut messaging.updates);
 	assert!(messaging.updates.available && !messaging.updates.ready);
 	assert!(!messaging.updates.log.is_empty());
 	messaging.updates.download_requested = true;
-	assert!(!updater.sync(&ctx, &runtime, &mut messaging.updates, false));
+	demo_update(&mut messaging.updates);
 	assert!(messaging.updates.ready);
 	messaging.updates.restart_requested = true;
-	assert!(!updater.sync(&ctx, &runtime, &mut messaging.updates, false));
+	demo_update(&mut messaging.updates);
 	let restored: local_store::AppPreferences = serde_json::from_str("{}").unwrap();
 	assert!(!restored.auto_update && restored.update_nightly);
 	let mut settings = app_settings::Settings::default();
@@ -1163,6 +1181,8 @@ struct Desktop {
 	sound_library: sound_library::Library,
 	#[cfg(target_os = "windows")]
 	owner_preview: owner_preview::Probe,
+	#[cfg(target_os = "windows")]
+	battery: battery::Monitor,
 	uploads: uploads::Uploads,
 	interaction_files: interaction_uploads::Files,
 	group_icon: group_icon::GroupIcon,
@@ -1215,7 +1235,6 @@ struct Desktop {
 	app_settings: app_settings::Settings,
 	font_picker: Option<std::sync::mpsc::Receiver<font_import::Selected>>,
 	font_families: Option<std::sync::mpsc::Receiver<Vec<String>>>,
-	updater: updater::Updater,
 	game_activity: toggle_setting::Settings,
 	game_mentions: game_mentions::Loader,
 	registered_games: registered_games::Registered,
@@ -2922,6 +2941,8 @@ impl Desktop {
 			sound_library: Default::default(),
 			#[cfg(target_os = "windows")]
 			owner_preview: Default::default(),
+			#[cfg(target_os = "windows")]
+			battery: Default::default(),
 			notifications: {
 				let wake = cc.egui_ctx.clone();
 				platform::notifications::Notifications::new(
@@ -2977,16 +2998,6 @@ impl Desktop {
 			app_settings,
 			font_picker: None,
 			font_families: None,
-			updater: updater::Updater::new(
-				demo,
-				if demo {
-					None
-				} else {
-					local_store::data_dir()
-						.ok()
-						.map(|root| root.join("update-cache.json"))
-				},
-			),
 			game_activity,
 			game_mentions: Default::default(),
 			registered_games: if demo {
@@ -6811,26 +6822,20 @@ impl eframe::App for Desktop {
 		diagnostics::flush(std::time::Duration::from_millis(500));
 		// Later launches start a new client instead of waking this one while it shuts down.
 		self.instance.release();
-		match self.updater.finish_restart() {
-			Ok(false) if self.restart_on_exit => {
-				let launched = std::env::current_exe().and_then(|executable| {
-					#[cfg(target_os = "linux")]
-					let executable = std::env::var_os("APPIMAGE")
-						.map(std::path::PathBuf::from)
-						.filter(|path| path.is_absolute())
-						.unwrap_or(executable);
-					std::process::Command::new(executable)
-						.args(std::env::args_os().skip(1))
-						.spawn()
-				});
-				if launched.is_err() {
-					eprintln!("Could not relaunch Nepocord.");
-				}
+		if self.restart_on_exit {
+			let launched = std::env::current_exe().and_then(|executable| {
+				#[cfg(target_os = "linux")]
+				let executable = std::env::var_os("APPIMAGE")
+					.map(std::path::PathBuf::from)
+					.filter(|path| path.is_absolute())
+					.unwrap_or(executable);
+				std::process::Command::new(executable)
+					.args(std::env::args_os().skip(1))
+					.spawn()
+			});
+			if launched.is_err() {
+				eprintln!("Could not relaunch Nepocord.");
 			}
-			Err(_) => eprintln!(
-				"Could not hand off the prepared update. The installed app was not replaced."
-			),
-			Ok(_) => {}
 		}
 	}
 	/// One UI frame: pumps workers, expires challenges, renders and drains commands.
@@ -6960,15 +6965,9 @@ impl eframe::App for Desktop {
 				.messaging
 				.voice_toggle_pressed(ctx, |action, chord| self.hotkeys.is_global(action, chord));
 		self.toggle_voice(voice_toggles);
-		if self.updater.sync(
-			ctx,
-			&self.runtime,
-			&mut self.messaging.updates,
-			// Never replace Nepocord with a release from the upstream client.
-			false,
-		) {
-			// Installing needs a real exit, so this close must not stop at the tray.
-			self.tray_window.quit(ctx);
+		#[cfg(feature = "demo")]
+		if self.state.demo {
+			demo_update(&mut self.messaging.updates);
 		}
 		self.state.expire_interaction(std::time::Instant::now());
 		if self.state.interactions.busy() {
@@ -7123,6 +7122,19 @@ impl eframe::App for Desktop {
 			|| ctx.input(|input| input.viewport().minimized == Some(true));
 		let active = self.state.user.is_some()
 			&& (self.state.demo || self.state.auth == AuthState::Authenticated);
+		#[cfg(target_os = "windows")]
+		self.battery.poll(
+			&self.runtime,
+			ctx,
+			&mut self.messaging,
+			active
+				&& !self.state.demo
+				&& !self.fixture_only
+				&& !hidden_or_closing
+				&& !minimized
+				&& window_visible != Some(false)
+				&& ctx.input(|i| i.viewport().visible() != Some(false)),
+		);
 		match media_stop(active, hidden_or_closing, minimized) {
 			MediaStop::Everything => {
 				self.audio.stop();

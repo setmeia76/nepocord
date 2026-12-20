@@ -30,6 +30,8 @@ pub mod video;
 #[cfg(target_os = "macos")]
 pub mod window;
 pub mod window_effects;
+#[cfg(target_os = "windows")]
+pub mod wireless_battery;
 use client_core::auth::{Failure, SessionSecret};
 pub use pointer::cursor_position;
 #[cfg(not(target_os = "linux"))]

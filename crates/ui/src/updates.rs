@@ -403,9 +403,13 @@ impl MessagingUi {
 						);
 						ui.add(
 							egui::Label::new(
-								egui::RichText::new(&self.updates.status)
-									.size(13.0)
-									.color(colors.muted),
+								egui::RichText::new(if demo {
+									self.updates.status.clone()
+								} else {
+									crate::i18n::translate("nepo-manual-update")
+								})
+								.size(13.0)
+								.color(colors.muted),
 							)
 							.truncate(),
 						);
@@ -433,117 +437,121 @@ impl MessagingUi {
 			}
 			self.update_log(ui);
 		});
-		design::group(
-			ui,
-			&crate::i18n::translate("updates-update-settings-preferences"),
-			|ui| {
-				ui.add_enabled_ui(self.updates.supported || demo, |ui| {
-					design::switch(
-						ui,
-						"updates-update-settings-auto-update",
-						Some(
-							"updates-update-settings-download-updates-in-the-background-restart-when-you-are-ready",
-						),
-						&mut self.updates.auto_update,
-					);
-				});
-				design::card_divider(ui);
-				design::row(
-					ui,
-					"updates-update-settings-release-channel",
-					Some(if self.updates.nightly {
-						"updates-update-settings-early-builds-with-the-newest-changes-nightly-releases-can-be"
-					} else {
-						"updates-update-settings-published-stable-releases-switching-channels-never-installs-an-older-ver"
-					}),
-					|ui| {
-						crate::design::Select::from_id_salt("update-release-channel")
-							.selected_text(crate::i18n::translate_if_key(
-								&(if self.updates.nightly {
-									crate::i18n::translate("updates-update-settings-nightly")
-								} else {
-									crate::i18n::translate("updates-update-settings-production")
-								}),
-							))
-							.width(ui.available_width().min(160.0))
-							.show_ui(ui, |ui| {
-								ui.selectable_value(
-									&mut self.updates.nightly,
-									false,
-									crate::i18n::translate("updates-update-settings-production"),
-								);
-								ui.selectable_value(
-									&mut self.updates.nightly,
-									true,
-									crate::i18n::translate("updates-update-settings-nightly"),
-								);
-							});
-					},
-				);
-				if !demo {
-					if self.updates.flatpak {
-						design::hint(
+		if demo {
+			design::group(
+				ui,
+				&crate::i18n::translate("updates-update-settings-preferences"),
+				|ui| {
+					ui.add_enabled_ui(self.updates.supported || demo, |ui| {
+						design::switch(
 							ui,
-							&crate::i18n::translate(
-								"updates-update-settings-flatpak-manages-updates-via-its-repository-run-flatpak-update-or",
+							"updates-update-settings-auto-update",
+							Some(
+								"updates-update-settings-download-updates-in-the-background-restart-when-you-are-ready",
 							),
+							&mut self.updates.auto_update,
 						);
-					} else if !self.updates.supported {
-						if let Some(cmd) = &self.updates.linux_update_cmd {
-							design::card_divider(ui);
-							let copied_cmd = self
-								.updates
-								.copied_command
-								.is_some_and(|until| ui.input(|i| i.time) < until);
-							let cmd = cmd.clone();
-							design::row(
-								ui,
-								"updates-update-settings-package-manager-updates",
-								Some(
-									"updates-update-settings-serein-was-installed-via-your-distribution-run-this-in-a",
-								),
-								|ui| {
-									if design::button(
-										ui,
-										&crate::i18n::translate_if_key(if copied_cmd {
-											"updates-update-settings-copied"
-										} else {
-											"updates-update-settings-copy-command"
-										}),
-										design::ButtonKind::Outline,
-									)
-									.clicked()
-									{
-										ui.ctx().copy_text(cmd.clone());
-										self.updates.copied_command =
-											Some(ui.input(|i| i.time) + 2.5);
-										ui.ctx().request_repaint_after(
-											std::time::Duration::from_secs(3),
-										);
-									}
-								},
-							);
-							ui.add_space(6.0);
-							egui::Frame::new()
-								.fill(colors.base)
-								.corner_radius(6)
-								.inner_margin(egui::Margin::symmetric(10, 6))
-								.show(ui, |ui| {
-									ui.set_width(ui.available_width());
-									ui.monospace(&cmd);
-								});
+					});
+					design::card_divider(ui);
+					design::row(
+						ui,
+						"updates-update-settings-release-channel",
+						Some(if self.updates.nightly {
+							"updates-update-settings-early-builds-with-the-newest-changes-nightly-releases-can-be"
 						} else {
+							"updates-update-settings-published-stable-releases-switching-channels-never-installs-an-older-ver"
+						}),
+						|ui| {
+							crate::design::Select::from_id_salt("update-release-channel")
+								.selected_text(crate::i18n::translate_if_key(
+									&(if self.updates.nightly {
+										crate::i18n::translate("updates-update-settings-nightly")
+									} else {
+										crate::i18n::translate("updates-update-settings-production")
+									}),
+								))
+								.width(ui.available_width().min(160.0))
+								.show_ui(ui, |ui| {
+									ui.selectable_value(
+										&mut self.updates.nightly,
+										false,
+										crate::i18n::translate(
+											"updates-update-settings-production",
+										),
+									);
+									ui.selectable_value(
+										&mut self.updates.nightly,
+										true,
+										crate::i18n::translate("updates-update-settings-nightly"),
+									);
+								});
+						},
+					);
+					if !demo {
+						if self.updates.flatpak {
 							design::hint(
 								ui,
 								&crate::i18n::translate(
-									"updates-update-settings-in-app-installation-requires-a-macos-or-windows-release-package",
+									"updates-update-settings-flatpak-manages-updates-via-its-repository-run-flatpak-update-or",
 								),
 							);
+						} else if !self.updates.supported {
+							if let Some(cmd) = &self.updates.linux_update_cmd {
+								design::card_divider(ui);
+								let copied_cmd = self
+									.updates
+									.copied_command
+									.is_some_and(|until| ui.input(|i| i.time) < until);
+								let cmd = cmd.clone();
+								design::row(
+									ui,
+									"updates-update-settings-package-manager-updates",
+									Some(
+										"updates-update-settings-serein-was-installed-via-your-distribution-run-this-in-a",
+									),
+									|ui| {
+										if design::button(
+											ui,
+											&crate::i18n::translate_if_key(if copied_cmd {
+												"updates-update-settings-copied"
+											} else {
+												"updates-update-settings-copy-command"
+											}),
+											design::ButtonKind::Outline,
+										)
+										.clicked()
+										{
+											ui.ctx().copy_text(cmd.clone());
+											self.updates.copied_command =
+												Some(ui.input(|i| i.time) + 2.5);
+											ui.ctx().request_repaint_after(
+												std::time::Duration::from_secs(3),
+											);
+										}
+									},
+								);
+								ui.add_space(6.0);
+								egui::Frame::new()
+									.fill(colors.base)
+									.corner_radius(6)
+									.inner_margin(egui::Margin::symmetric(10, 6))
+									.show(ui, |ui| {
+										ui.set_width(ui.available_width());
+										ui.monospace(&cmd);
+									});
+							} else {
+								design::hint(
+									ui,
+									&crate::i18n::translate(
+										"updates-update-settings-in-app-installation-requires-a-macos-or-windows-release-package",
+									),
+								);
+							}
 						}
 					}
-				}
-			},
-		);
+				},
+			);
+		}
 		design::group(
 			ui,
 			&crate::i18n::translate("updates-update-settings-support-diagnostics"),

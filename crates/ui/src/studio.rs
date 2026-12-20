@@ -67,6 +67,9 @@ impl MessagingUi {
 	pub(super) fn motion_controls(&mut self, ui: &mut egui::Ui) {
 		design::group(ui, "studio-motion", |ui| {
 			let p = &mut self.studio;
+			if p.reduce_motion || p.high_contrast {
+				design::hint(ui, "nepo-paused");
+			}
 			choices(
 				ui,
 				&mut p.motion,
@@ -93,13 +96,16 @@ impl MessagingUi {
 				design::slider_row(ui, "dio-duration", None, &mut p.stop_seconds, 1..=15, " s");
 				let frozen = crate::ambience::frozen();
 				if ui
-					.add_enabled_ui(p.intensity > 0, |ui| {
-						design::button(
-							ui,
-							&tr(if frozen { "dio-resume" } else { "dio-preview" }),
-							design::ButtonKind::Outline,
-						)
-					})
+					.add_enabled_ui(
+						!p.reduce_motion && !p.high_contrast && p.intensity > 0,
+						|ui| {
+							design::button(
+								ui,
+								&tr(if frozen { "dio-resume" } else { "dio-preview" }),
+								design::ButtonKind::Outline,
+							)
+						},
+					)
 					.inner
 					.clicked()
 				{
