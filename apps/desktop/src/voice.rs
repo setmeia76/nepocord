@@ -11,7 +11,11 @@ use discord_voice::{
 use eframe::egui;
 use model::{Id, notification_preferences::Sound};
 use std::{
-	sync::{Arc, OnceLock, mpsc},
+	sync::{
+		Arc, OnceLock,
+		atomic::{AtomicBool, Ordering},
+		mpsc,
+	},
 	time::{Duration, Instant},
 };
 use tokio::{runtime::Runtime, sync::watch, task::JoinHandle};
@@ -497,6 +501,8 @@ pub struct Voice {
 	camera_generation: u64,
 	camera_restart_deadline: Option<Instant>,
 	camera_preview: Option<std::sync::Arc<std::sync::Mutex<CameraPicture>>>,
+	/// A presentation hint for the camera callbacks. Capture and transmission run independently.
+	previews_hidden: Arc<AtomicBool>,
 	pending: Option<Pending>,
 	live: Option<Live>,
 	retiring: Option<mpsc::Receiver<()>>,
@@ -1169,10 +1175,11 @@ impl Voice {
 				rejoin.camera = false;
 				return state.set_call_camera(true);
 			}
-			if recovered.elapsed() >= REJOIN_STABLE {
+			let elapsed = recovered.elapsed();
+			if elapsed >= REJOIN_STABLE {
 				self.rejoin = None;
 			} else {
-				ctx.request_repaint_after(REJOIN_STABLE - recovered.elapsed());
+				ctx.request_repaint_after(REJOIN_STABLE - elapsed);
 			}
 			return None;
 		}
@@ -1254,6 +1261,8 @@ impl Voice {
 		ctx: &egui::Context,
 	) -> Option<Command> {
 		self.reap();
+		// A reconnect can return a command before this pass reads any live speakers.
+		ui.voice_speaking.clear();
 		let pad_request = ui.pad_send.take();
 		let previous_pad_channel = ui.pad_available.take();
 		if !state.demo {
@@ -1281,7 +1290,6 @@ impl Voice {
 			self.pending.is_none() && self.live.is_none() && self.retiring.is_none();
 		self.poll_mic_preview(state, ui, ctx);
 		self.poll_camera_test(state, ui, ctx);
-		ui.voice_speaking.clear();
 		ui.voice_microphone_unavailable = false;
 		ui.voice_suppression_fell_back = self
 			.mic_preview
@@ -1453,6 +1461,9 @@ impl Voice {
 		let mut failure = None;
 		let mut command = None;
 		if let Some(live) = &mut self.live {
+			let tiles_visible = ctx.input(|input| input.viewport().visible() != Some(false));
+			self.previews_hidden
+				.store(!tiles_visible, Ordering::Relaxed);
 			let call = state.voice.active.as_ref().expect("matching active call");
 			let deafened = call.deafened || call.server_deafened;
 			let muted = microphone_muted(state, call, ui);
@@ -1620,7 +1631,7 @@ impl Voice {
 			let devices_ready = live.audio.is_ready();
 			ui.voice_microphone_unavailable = live.audio.microphone_unavailable();
 			ui.voice_suppression_fell_back |= live.audio.suppression_fell_back();
-			if ui.voice_settings_open() {
+			if tiles_visible && ui.voice_settings_open() {
 				ui.voice_preview_level = Some(live.audio.preview_level_db());
 				ctx.request_repaint_after(Duration::from_millis(50));
 			}
@@ -1705,7 +1716,8 @@ impl Voice {
 			}
 			// Uploading is a plane copy into GPU staging, so it runs under the slot lock
 			// instead of cloning each picture out first.
-			if let Ok(mut slot) = live.remote_video.try_lock() {
+			// Leave the latest frame dirty for the first visible pass after restoring.
+			if tiles_visible && let Ok(mut slot) = live.remote_video.try_lock() {
 				for (user, picture, dirty) in slot.iter_mut() {
 					if !std::mem::take(dirty) {
 						continue;
@@ -2213,6 +2225,7 @@ impl Voice {
 			let send = live.camera_frames.clone();
 			let receive = std::sync::Arc::new(std::sync::Mutex::new(None));
 			let preview = receive.clone();
+			let hidden = self.previews_hidden.clone();
 			let start = live.camera_clock;
 			let wake = ctx.clone();
 			// Numbers every encoded picture, so the transport sees any picture lost on the way.
@@ -2232,7 +2245,10 @@ impl Voice {
 						});
 					}
 				}
+				// Keep the first preview for the camera-on cue, then skip conversion
+				// and repaint while hidden. The H.264 sender above is unaffected.
 				if let Ok(mut slot) = preview.try_lock()
+					&& (slot.is_none() || !hidden.load(Ordering::Relaxed))
 					&& store_camera_frame(&mut slot, &frame.rgb)
 				{
 					wake.request_repaint();
@@ -2359,10 +2375,12 @@ impl Voice {
 			Arc::new(std::sync::Mutex::new(Vec::new()));
 		let pictures = remote_video.clone();
 		let picture_wake = crate::gpu_video::Wake::new(ctx, self.presenter.clone());
+		let hidden = self.previews_hidden.clone();
 		let sink: discord_voice::VideoSink = Arc::new(move |frame: discord_voice::RemoteFrame| {
 			if pictures
 				.lock()
 				.is_ok_and(|mut pictures| store_remote_frame(&mut pictures, frame))
+				&& !hidden.load(Ordering::Relaxed)
 			{
 				picture_wake.picture();
 			}
@@ -3235,6 +3253,22 @@ mod tests {
 			ui.voice_speaking.contains(&Id(2)),
 			"remote survives local mute"
 		);
+		// Minimized and fully covered windows run only the logic pass. Suppress
+		// preview work there while still updating the in-game speaking indicator.
+		for (minimized, occluded) in [(true, false), (false, true), (false, false)] {
+			let mut input = egui::RawInput::default();
+			let viewport = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+			viewport.minimized = Some(minimized);
+			viewport.occluded = Some(occluded);
+			let _ = ctx.run_logic(&input, |ctx| {
+				manager.poll(&runtime, &mut state, &mut ui, ctx);
+			});
+			assert_eq!(
+				manager.previews_hidden.load(Ordering::Relaxed),
+				minimized || occluded
+			);
+			assert_eq!(ui.voice_speaking, [Id(2)]);
+		}
 	}
 	#[test]
 	fn group_negotiation_uses_the_voice_roster_and_preserves_one_to_one_peer_pinning() {
@@ -3526,9 +3560,11 @@ mod tests {
 		);
 		// Back online, the same attempt asks again.
 		state.gateway_connected = true;
+		ui.voice_speaking.push(Id(2));
 		assert!(is_join(
 			&manager.poll(&runtime, &mut state, &mut ui, &context)
 		));
+		assert!(ui.voice_speaking.is_empty(), "rejoin clears stale speakers");
 		assert_eq!(
 			state
 				.voice

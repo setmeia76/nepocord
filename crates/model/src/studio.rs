@@ -1,6 +1,17 @@
 //! Device-local presentation and sound choices. No microphone audio or presence content is saved.
 use serde::{Deserialize, Serialize};
 
+pub const OVERLAY_OPACITY: std::ops::RangeInclusive<u8> = 40..=100;
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OverlayCorner {
+	#[default]
+	TopLeft,
+	TopRight,
+	BottomLeft,
+	BottomRight,
+}
+
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Motion {
 	#[default]
@@ -54,6 +65,11 @@ pub struct Preferences {
 	pub reduce_motion: bool,
 	pub local_apps: bool,
 	pub battery_indicator: bool,
+	/// Local game overlay. Independent of sharing game activity with Discord.
+	pub game_overlay: bool,
+	pub overlay_corner: OverlayCorner,
+	pub overlay_speakers_only: bool,
+	pub overlay_opacity: u8,
 	pub motion: Motion,
 	pub time_stop: bool,
 	pub stop_seconds: u8,
@@ -72,6 +88,10 @@ impl Default for Preferences {
 			reduce_motion: false,
 			local_apps: true,
 			battery_indicator: true,
+			game_overlay: false,
+			overlay_corner: OverlayCorner::default(),
+			overlay_speakers_only: false,
+			overlay_opacity: 90,
 			motion: Motion::Off,
 			time_stop: true,
 			stop_seconds: 5,
@@ -87,7 +107,8 @@ impl Default for Preferences {
 }
 impl Preferences {
 	pub fn valid(self) -> bool {
-		(1..=15).contains(&self.stop_seconds)
+		OVERLAY_OPACITY.contains(&self.overlay_opacity)
+			&& (1..=15).contains(&self.stop_seconds)
 			&& self.intensity <= 100
 			&& (4..=60).contains(&self.period)
 			&& self.mix <= 100

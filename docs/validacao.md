@@ -11,6 +11,26 @@
 7. Confira consumo de memória e CPU com o Gerenciador de Tarefas na mesma máquina em repouso, rolando o histórico e em uma chamada. Registre versão do Windows, GPU, escala e duração. Não publique comparações sem medir os demais clientes com a mesma carga.
 8. Encerre a sessão e o programa, desinstale e verifique o atalho, o diretório de instalação e as preferências preservadas.
 
+## Overlay de voz na versão 0.3.4
+
+A [verificação no Windows x64](https://github.com/setmeia76/nepocord/actions/runs/50936572439) usou uma janela de teste em outro processo e participantes fictícios. O teste confirmou que o foco permaneceu no jogo simulado, que a consulta de janela sob o cursor identificou o jogo e que a posição acompanhou mudanças de canto e tamanho. Também verificou minimização, restauração, lista vazia, jogo oculto e encerramento. A imagem do README foi capturada com dados de teste no Wine.
+
+A suíte local isolada executou 1.073 testes de interface, núcleo sem transporte de rede, modelo, armazenamento e áudio. A [suíte do aplicativo no Windows x64](https://github.com/setmeia76/nepocord/actions/runs/50937597488) passou em mais 321 testes. No Wine, um teste de vídeo inválido excedeu o tempo limite em uma repetição. Ele passou isoladamente e na suíte completa do Windows. Ficaram de fora quatro medições de interface e quatro testes de carga ou área de transferência. Três testes adicionais de plataforma cobriram coordenadas negativas, detecção do processo em primeiro plano, cadastros antigos e jogos ocultos após atualização. Para repetir os testes de unidade no Windows, use os seguintes comandos na raiz do projeto.
+
+```powershell
+cargo test --locked -p client-core --lib -- voice_overlay:: notifications::tests
+cargo test --locked -p platform --lib -- voice_overlay::
+cargo test --locked -p nepocord --bin nepocord -- voice::tests backdrop::tests battery::tests
+```
+
+Os [testes dos instaladores no Windows x64](https://github.com/setmeia76/nepocord/actions/runs/50936986523) verificaram hashes, atalho, inicialização sem conta, desinstalação e preservação de um arquivo pessoal em duas máquinas virtuais limpas. A mediana de cinco amostras de memória privada na tela de login foi de 33,4 MiB para o MSI e 33,6 MiB para o EXE. O executável instalado é o mesmo. A pequena variação entre máquinas não permite recomendar um pacote pelo desempenho. No Wine, a atualização por MSI da 0.3.3 para a 0.3.4 preservou os dados locais.
+
+Para testar em jogo, entre em uma chamada com duas pessoas e deixe o compartilhamento de atividade desligado. Ative o overlay, abra o jogo em janela sem bordas e confira se o painel acompanha quem fala, silencia o microfone ou desativa o áudio. Alterne entre os quatro cantos, mova o jogo para outro monitor e teste a opção de mostrar só quem fala. Confira se a lista continua funcionando com o Nepocord na bandeja e desaparece ao sair da chamada ou mudar o foco para outro programa.
+
+O overlay desenha uma janela nativa, sem capturar os quadros do jogo. O trabalho em segundo plano começa com o recurso ativado e uma lista de participantes visíveis. A verificação da janela em foco ocorre a cada 125 ms enquanto há nomes a mostrar. O painel só é redesenhado quando necessário. Para medir o custo em jogo, compare o mesmo trecho, resolução, limite de FPS e número de participantes, primeiro com o painel desligado e depois ligado. Observe memória privada, CPU e tempos de quadro durante pelo menos um minuto por cenário.
+
+As verificações automatizadas não usaram uma conta Discord, uma chamada real ou um jogo comercial. Tela cheia exclusiva e proteções de alguns jogos podem impedir a exibição.
+
 ## Temas e notificações na versão 0.3.3
 
 Os testes da interface, do núcleo sem transporte de rede, do modelo, do armazenamento e do áudio passaram em uma compilação local isolada. Foram 1.066 testes e quatro medições de desempenho ignoradas por padrão. O teste de notificações cobre o ícone de DMs na barra normal e na recolhida, além do destino do clique. O núcleo verifica o acesso ao histórico e descarta canais silenciados, mensagens apagadas e dados da sessão anterior.

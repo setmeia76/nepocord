@@ -1148,6 +1148,14 @@ impl SessionEnd {
 }
 /// Window placement, scale, monitor size and focus; any change re-reads the monitor's refresh rate.
 type MonitorKey = (Option<egui::Rect>, Option<f32>, Option<egui::Vec2>, bool);
+#[cfg(target_os = "windows")]
+#[derive(Default)]
+struct OverlaySample {
+	call: Option<(model::Id, u64, std::time::Instant)>,
+	speakers: Vec<model::Id>,
+	flags: (bool, bool, usize),
+}
+
 struct Desktop {
 	proxy_auth: proxy_auth::Authentication,
 	network: network::Network,
@@ -1240,6 +1248,10 @@ struct Desktop {
 	game_activity: toggle_setting::Settings,
 	game_mentions: game_mentions::Loader,
 	registered_games: registered_games::Registered,
+	#[cfg(target_os = "windows")]
+	game_overlay: platform::voice_overlay::Overlay,
+	#[cfg(target_os = "windows")]
+	overlay_sample: OverlaySample,
 	spelling: spelling::Spelling,
 	tray_setting: toggle_setting::Settings,
 	startup: startup::Startup,
@@ -3003,6 +3015,10 @@ impl Desktop {
 			font_families: None,
 			game_activity,
 			game_mentions: Default::default(),
+			#[cfg(target_os = "windows")]
+			game_overlay: Default::default(),
+			#[cfg(target_os = "windows")]
+			overlay_sample: Default::default(),
 			registered_games: if demo {
 				registered_games::Registered::default()
 			} else {
@@ -3490,6 +3506,71 @@ impl Desktop {
 			self.command(command);
 		}
 	}
+	#[cfg(target_os = "windows")]
+	fn sync_game_overlay(&mut self) {
+		use client_core::voice::Phase;
+		let ui = &self.messaging;
+		let settings = ui.studio;
+		let Some(call) = self.state.voice.active.as_ref().filter(|call| {
+			settings.game_overlay
+				&& !self.fixture_only
+				&& !self.state.demo
+				&& self.state.auth == AuthState::Authenticated
+				&& matches!(call.phase, Phase::Connected | Phase::Waiting)
+		}) else {
+			self.game_overlay.stop();
+			self.overlay_sample.call = None;
+			self.overlay_sample.speakers.clear();
+			return;
+		};
+		// Speaking and roster events already wake logic, including in the tray.
+		// Coalesce bursts without adding a continuous window refresh timer.
+		let now = std::time::Instant::now();
+		let sample = &mut self.overlay_sample;
+		let flags = (
+			ui.voice_muted || ui.voice_ptm_active,
+			ui.voice_deafened,
+			call.participants.len(),
+		);
+		if let Some((channel, request, deadline)) = sample.call
+			&& (call.channel, call.request) == (channel, request)
+			&& deadline > now
+			&& flags == sample.flags
+			&& sample.speakers == ui.voice_speaking
+		{
+			return;
+		}
+		sample.flags = flags;
+		sample.speakers.clone_from(&ui.voice_speaking);
+		sample.call = Some((
+			call.channel,
+			call.request,
+			now + std::time::Duration::from_millis(80),
+		));
+		let roster = client_core::voice_overlay::roster_with_mutes(
+			&self.state,
+			&ui.voice_speaking,
+			settings.overlay_speakers_only,
+			ui.voice_user_mutes(),
+			ui.voice_muted || ui.voice_ptm_active,
+			ui.voice_deafened,
+		);
+		// An existing scan is optional. Never enable activity sharing or open
+		// an RPC endpoint in order to draw this local window.
+		let running = self
+			.connection
+			.as_ref()
+			.filter(|_| self.game_activity.enabled && self.state.gateway_connected)
+			.map(|connection| connection.running_game.borrow());
+		self.game_overlay.update(
+			roster,
+			settings.overlay_corner,
+			settings.overlay_opacity,
+			&ui.registered_games,
+			running.as_ref().and_then(|current| current.as_ref()),
+		);
+	}
+
 	fn sync_tray(&mut self, ctx: &egui::Context) {
 		let previous_status = self.messaging.tray_status;
 		self.tray_setting.observe(self.messaging.minimize_to_tray);
@@ -3540,6 +3621,7 @@ impl Desktop {
 					.as_ref()
 					.is_some_and(|c| c.deafened || c.server_deafened);
 			let muted = self.messaging.voice_muted
+				|| self.messaging.voice_ptm_active
 				|| self
 					.state
 					.voice
@@ -7142,11 +7224,13 @@ impl eframe::App for Desktop {
 			&self.runtime,
 			ctx,
 			self.messaging.studio,
-			active && !self.fixture_only,
-			!hidden_or_closing
+			active
+				&& !self.fixture_only
+				&& !hidden_or_closing
 				&& !minimized
 				&& window_visible != Some(false)
-				&& ctx.input(|i| i.focused && i.viewport().visible() != Some(false)),
+				&& ctx.input(|i| i.viewport().visible() != Some(false)),
+			ctx.input(|i| i.raw.focused),
 		);
 		match media_stop(active, hidden_or_closing, minimized) {
 			MediaStop::Everything => {
@@ -7243,14 +7327,18 @@ impl eframe::App for Desktop {
 				|| self.hotkeys.push_to_talk_down()
 				|| demo_held);
 		let now = std::time::Instant::now();
-		let chords: Vec<_> = self
-			.messaging
-			.keybinds
-			.chords(model::KeybindAction::PushToTalk)
-			.cloned()
-			.collect();
 		let global = self.messaging.keybinds.global_enabled;
-		let rebound = std::mem::replace(&mut self.ptt_chords, (global, chords)) != self.ptt_chords;
+		let chords = || {
+			self.messaging
+				.keybinds
+				.chords(model::KeybindAction::PushToTalk)
+		};
+		let rebound = self.ptt_chords.0 != global || self.ptt_chords.1.iter().ne(chords());
+		if rebound {
+			self.ptt_chords.0 = global;
+			self.ptt_chords.1.clear();
+			self.ptt_chords.1.extend(chords().cloned());
+		}
 		// Rebinding, or typing in the composer over a keyboard hold, cancels it; only a real
 		// release lingers. A mouse hold is not typing.
 		let mouse_hold = self
@@ -7306,7 +7394,10 @@ impl eframe::App for Desktop {
 			self.poll_voice(ctx);
 		} else {
 			self.voice.stop();
+			self.messaging.voice_speaking.clear();
 		}
+		#[cfg(target_os = "windows")]
+		self.sync_game_overlay();
 		self.sync_tray(ctx);
 		if self.state.voice.active.is_some() {
 			// Speaking, notices, remote video, devices, hotkeys and deadlines each wake the UI
@@ -7322,7 +7413,7 @@ impl eframe::App for Desktop {
 		// anyway, and a surface that stops blocking (locked or occluded) cannot spin a core.
 		if self.messaging.steady_refresh_rate
 			&& ctx.input(|input| {
-				input.focused
+				input.raw.focused
 					&& input.viewport().minimized != Some(true)
 					&& input.viewport().occluded != Some(true)
 			}) {

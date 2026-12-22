@@ -27,6 +27,8 @@ pub mod startup;
 pub mod system_theme;
 pub mod tray;
 pub mod video;
+#[cfg(target_os = "windows")]
+pub mod voice_overlay;
 #[cfg(target_os = "macos")]
 pub mod window;
 pub mod window_effects;

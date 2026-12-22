@@ -2529,6 +2529,34 @@ mod tests {
 		std::fs::remove_dir_all(root).unwrap();
 	}
 	#[test]
+	fn overlay_is_opt_in_and_round_trips_without_changing_legacy_preferences() {
+		use model::studio::{Motion, OverlayCorner};
+		let store = LocalStore::initialize(Connection::open_in_memory().unwrap()).unwrap();
+		let mut prefs: AppPreferences =
+			serde_json::from_str(r#"{"studio":{"motion":"Pulse","battery_indicator":false}}"#)
+				.unwrap();
+		assert!(!prefs.studio.game_overlay);
+		assert_eq!(prefs.studio.overlay_opacity, 90);
+		assert_eq!(prefs.studio.overlay_corner, OverlayCorner::TopLeft);
+		assert!(!prefs.studio.overlay_speakers_only);
+		assert_eq!(prefs.studio.motion, Motion::Pulse);
+		assert!(!prefs.studio.battery_indicator);
+		prefs.studio.game_overlay = true;
+		prefs.studio.overlay_corner = OverlayCorner::BottomRight;
+		prefs.studio.overlay_speakers_only = true;
+		for opacity in [40, 100] {
+			prefs.studio.overlay_opacity = opacity;
+			store.save_app_preferences(&prefs).unwrap();
+			assert_eq!(store.app_preferences().unwrap().studio, prefs.studio);
+		}
+		for opacity in [39, 101] {
+			prefs.studio.overlay_opacity = opacity;
+			assert!(store.save_app_preferences(&prefs).is_err());
+			assert_eq!(store.app_preferences().unwrap().studio.overlay_opacity, 100);
+		}
+	}
+
+	#[test]
 	fn studio_migrates_legacy_defaults_and_rejects_invalid_choices() {
 		use model::studio::{Filter, Motion, Preferences, SoundPack};
 		let store = LocalStore::initialize(Connection::open_in_memory().unwrap()).unwrap();

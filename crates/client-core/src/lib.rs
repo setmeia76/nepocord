@@ -59,6 +59,7 @@ pub mod user_actions;
 pub mod verification;
 mod view_revisions;
 pub mod voice;
+pub mod voice_overlay;
 use model::*;
 use session_cache::Timeline;
 use std::collections::{BTreeMap, BTreeSet};
@@ -4235,6 +4236,9 @@ impl State {
 				result
 			}
 			Event::Patch(mut p) => {
+				if !matches!(p.content, Patch::Absent) {
+					self.read_state.activity.invalidate_preview(p.channel, p.id);
+				}
 				if self.timeline.get(p.id).is_some_and(
 					|old| !matches!(p.edited, Patch::Value(at) if old.edited_at.is_some_and(|old| at < old)),
 				) {

@@ -158,8 +158,16 @@ impl Backdrop {
 				..Default::default()
 			};
 		}
-		if visible && mode.is_clip() {
-			self.video(runtime, ctx, p.economy);
+		if mode.is_clip() {
+			if visible {
+				self.video(runtime, ctx, p.economy);
+			} else {
+				// Keep the last image while visible behind another app. The
+				// queued decoder and CPU pixels need not survive a gaming session.
+				self.pending = None;
+				self.film = None;
+				self.next = None;
+			}
 		}
 		#[cfg(target_os = "windows")]
 		let level = if mode == Motion::Pulse && p.local_apps && visible {
@@ -283,6 +291,8 @@ mod tests {
 		assert!(monitor.pending.is_none());
 		monitor.poll(&runtime, &ctx, p, true, true);
 		assert!(monitor.pending.is_some());
+		monitor.poll(&runtime, &ctx, p, true, false);
+		assert!(monitor.pending.is_none() && monitor.film.is_none() && monitor.next.is_none());
 		p.reduce_motion = true;
 		monitor.poll(&runtime, &ctx, p, true, true);
 		assert!(monitor.pending.is_none() && monitor.texture.is_none());

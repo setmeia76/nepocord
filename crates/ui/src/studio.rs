@@ -2,7 +2,7 @@
 use crate::{MessagingUi, design, i18n::translate as tr};
 use model::{
 	notification_preferences::Sound,
-	studio::{Filter, Motion, Pad, SoundPack},
+	studio::{Filter, Motion, OVERLAY_OPACITY, OverlayCorner, Pad, SoundPack},
 };
 
 fn choices<T: Copy + PartialEq>(ui: &mut egui::Ui, selected: &mut T, options: &[(T, &str)]) {
@@ -64,6 +64,49 @@ impl MessagingUi {
 			design::hint(ui, msg);
 		}
 	}
+	pub(super) fn overlay_controls(&mut self, ui: &mut egui::Ui) {
+		design::group(ui, "game-overlay-section", |ui| {
+			let p = &mut self.studio;
+			design::switch(
+				ui,
+				"game-overlay-enable",
+				Some("game-overlay-help"),
+				&mut p.game_overlay,
+			);
+			if !p.game_overlay {
+				return;
+			}
+			design::card_divider(ui);
+			design::label(ui, "game-overlay-position");
+			choices(
+				ui,
+				&mut p.overlay_corner,
+				&[
+					(OverlayCorner::TopLeft, "game-overlay-top-left"),
+					(OverlayCorner::TopRight, "game-overlay-top-right"),
+					(OverlayCorner::BottomLeft, "game-overlay-bottom-left"),
+					(OverlayCorner::BottomRight, "game-overlay-bottom-right"),
+				],
+			);
+			ui.add_space(8.);
+			design::slider_row(
+				ui,
+				"game-overlay-opacity",
+				None,
+				&mut p.overlay_opacity,
+				OVERLAY_OPACITY,
+				"%",
+			);
+			design::switch(
+				ui,
+				"game-overlay-speakers",
+				None,
+				&mut p.overlay_speakers_only,
+			);
+			design::hint(ui, "game-overlay-compatibility");
+		});
+	}
+
 	pub(super) fn motion_controls(&mut self, ui: &mut egui::Ui) {
 		design::group(ui, "studio-motion", |ui| {
 			let p = &mut self.studio;
@@ -476,6 +519,30 @@ mod tests {
 			output.drop_without_applying_deltas();
 		}
 		commands
+	}
+
+	#[test]
+	fn game_overlay_controls_do_not_enable_activity_sharing() {
+		for width in [302., 708.] {
+			let ctx = egui::Context::default();
+			design::apply(&ctx);
+			let mut view = MessagingUi::default();
+			view.share_game_activity = false;
+			assert!(!view.studio.game_overlay);
+			click_label(&ctx, width, &tr("game-overlay-enable"), |ui| {
+				view.overlay_controls(ui)
+			});
+			assert!(view.studio.game_overlay);
+			click_label(&ctx, width, &tr("game-overlay-bottom-right"), |ui| {
+				view.overlay_controls(ui)
+			});
+			assert_eq!(view.studio.overlay_corner, OverlayCorner::BottomRight);
+			click_label(&ctx, width, &tr("game-overlay-speakers"), |ui| {
+				view.overlay_controls(ui)
+			});
+			assert!(view.studio.overlay_speakers_only);
+			assert!(!view.share_game_activity);
+		}
 	}
 
 	#[test]

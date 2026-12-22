@@ -168,7 +168,7 @@ impl Page {
 				"notifications desktop system alerts overview sounds badges message ring idle away afk timeout lock locked phone mobile push"
 			}
 			Self::Activity => {
-				"spotifast spotify atividades presença atividade rich presence rpc extensão game activity playing osu status presence sharing registered games added current game detection detected process program executable rename wrong add hide last played"
+				"overlay overlay nos jogos game overlay sobreposição sobreposicao chamada participantes quem fala call speakers participants spotifast spotify atividades presença atividade rich presence rpc extensão game activity playing osu status presence sharing registered games added current game detection detected process program executable rename wrong add hide last played"
 			}
 			Self::Voice => {
 				"efeitos voz sons chamada mesa soundboard effects filter robot voice video camera preview audio microphone speakers devices volume gain noise suppression push to talk confirm switch switching calls call leave join"
@@ -1809,6 +1809,7 @@ impl MessagingUi {
 		});
 		ui.add_space(24.0);
 		if cfg!(windows) {
+			self.overlay_controls(ui);
 			design::group(ui, "studio-local-preview", |ui| {
 				design::switch(
 					ui,

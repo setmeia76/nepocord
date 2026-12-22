@@ -100,6 +100,19 @@ impl Activity {
 		self.notifications.retain(|n| n.channel != channel);
 		self.recent.retain(|n| n.channel != channel);
 	}
+	/// A partial edit can conceal the original text, even outside the loaded
+	/// timeline. Keep the jump target and read state but discard stale copies.
+	pub(crate) fn invalidate_preview(&mut self, channel: Id, message: Id) {
+		self.notifications
+			.retain(|n| (n.channel, n.message) != (channel, message));
+		if let Some(row) = self
+			.recent
+			.iter_mut()
+			.find(|n| (n.channel, n.message) == (channel, message))
+		{
+			row.preview = Box::default();
+		}
+	}
 	pub(crate) fn delete(&mut self, channel: Id, message: Id) {
 		self.observed
 			.retain(|(c, id, ..)| (*c, *id) != (channel, message));
@@ -861,6 +874,11 @@ impl State {
 		for channel in revoked {
 			self.read_state.activity.revoke(channel);
 		}
+		// History access can disappear while live delivery and badges remain
+		// authorized. Never restore cached snippets on a later permission grant.
+		let mut recent = std::mem::take(&mut self.read_state.activity.recent);
+		recent.retain(|item| self.can_read_history(item.channel));
+		self.read_state.activity.recent = recent;
 	}
 	pub fn take_notification(&mut self) -> Option<Notification> {
 		while let Some(notification) = self.read_state.activity.notifications.pop_front() {
@@ -1532,6 +1550,71 @@ mod tests {
 		assert!(rows[0].preview.is_empty());
 		state.read_state.reset();
 		assert!(state.recent_notifications().is_empty());
+	}
+	fn history_access(state: &mut State, channel: Id, enabled: bool) {
+		state.apply(crate::Envelope {
+			generation: state.generation,
+			event: crate::Event::Permissions(crate::permissions::Event::Channel {
+				channel,
+				guild: Some(Id(1)),
+				overwrites: Patch::Value(vec![p::Overwrite {
+					id: Id(1),
+					kind: 0,
+					allow: if enabled { p::READ_MESSAGE_HISTORY } else { 0 },
+					deny: 0,
+				}]),
+			}),
+		});
+		assert_eq!(state.can_read_history(channel), enabled);
+	}
+	#[test]
+	fn offscreen_edit_expires_preview_and_queued_alert_but_keeps_jump_target() {
+		let mut state = notification_state();
+		history_access(&mut state, Id(20), true);
+		state.observe_notification(&message(100, 20));
+		state.observe_notification(&message(101, 20));
+		assert_eq!(state.read_state.activity.notifications.len(), 2);
+		assert_ne!(state.selected, Some(Id(20)));
+		let patch = |state: &mut State, update| {
+			state.apply(crate::Envelope {
+				generation: state.generation,
+				event: crate::Event::Patch(update),
+			});
+		};
+		patch(
+			&mut state,
+			crate::message_actions::embeds_patch(Id(20), Id(100), vec![], true),
+		);
+		assert_eq!(state.recent_notifications()[1].preview, "Synthetic");
+		patch(
+			&mut state,
+			crate::message_actions::content_patch(Id(20), Id(100), "||private||".into()),
+		);
+		let rows = state.recent_notifications();
+		assert_eq!(rows[0].preview, "Synthetic");
+		assert_eq!((rows[1].message, rows[1].preview), (Some(Id(100)), ""));
+		assert_eq!(state.mention_count(Id(20)), 2);
+		assert_eq!(state.take_notification().unwrap().message, Id(101));
+		assert!(state.take_notification().is_none());
+	}
+	#[test]
+	fn restored_history_permission_does_not_resurrect_old_previews() {
+		let mut state = notification_state();
+		history_access(&mut state, Id(20), true);
+		history_access(&mut state, Id(21), true);
+		state.observe_notification(&message(100, 20));
+		state.observe_notification(&message(101, 21));
+		assert_eq!(state.recent_notifications().len(), 2);
+		history_access(&mut state, Id(20), false);
+		assert!(state.can_view(Id(20)));
+		assert_eq!(state.mention_count(Id(20)), 1);
+		assert_eq!(state.take_notification().unwrap().message, Id(100));
+		history_access(&mut state, Id(20), true);
+		let rows = state.recent_notifications();
+		assert_eq!(rows.len(), 1);
+		assert_eq!(rows[0].message, Some(Id(101)));
+		state.observe_notification(&message(102, 20));
+		assert_eq!(state.recent_notifications()[0].message, Some(Id(102)));
 	}
 	#[test]
 	fn recent_mentions_require_history_and_use_channel_only_for_old_counts() {

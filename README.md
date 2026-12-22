@@ -10,9 +10,11 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 *Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
-## [Nepocord 0.3.3 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.3)
+## [Nepocord 0.3.4 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.4)
 
-**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.3/Nepocord-Rust-0.3.3-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.3/Nepocord-Rust-0.3.3-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.3/SHA256SUMS.txt)
+**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.4/Nepocord-Rust-0.3.4-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.4/Nepocord-Rust-0.3.4-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.4/SHA256SUMS.txt)
+
+**Novo nesta versão** — [veja quem está na chamada enquanto joga](#overlay-de-voz-nos-jogos). O overlay é opcional e vem desligado.
 
 Clique com o botão direito no **ícone das DMs** para abrir as **Notificações recentes**. Pelo teclado, dê foco ao ícone e use **Shift+F10**. Escolha uma DM ou menção para ir até a mensagem. Se o Discord informou só a contagem, o atalho abre o canal. O menu mantém até 20 itens na memória da sessão e preserva a opção de marcar tudo como lido. [Veja o menu em uma conversa de demonstração](docs/notificacoes.png).
 
@@ -37,7 +39,7 @@ Confira [como medir o consumo](docs/validacao.md#memória-na-versão-021) no Win
 ## Instalar
 
 1. Para uma instalação nova, prefira o MSI. O EXE oferece um assistente em português. Escolha um único formato. Para mudar de formato, desinstale a versão anterior primeiro.
-2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.3/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.3-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
+2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.4/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.4-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
 3. Encerre outras instâncias do Nepocord e execute o instalador. Ele instala apenas para o usuário atual em `%LOCALAPPDATA%\Programs\Nepocord Rust Edition` e cria um atalho no menu Iniciar.
 4. Abra o Nepocord e escolha o método de login. A interface de conversa roda nativamente. Uma janela temporária do sistema pode ser necessária para login ou verificação, incluindo CAPTCHA. Mantenha o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
 
@@ -78,6 +80,20 @@ Experimente o [Equinócio](examples/temas/equinocio.serein-extension), um arquiv
 | ![Capa quadrada e ondas em uma conversa](docs/pulso.png) | ![Olho em arte ASCII ao fundo](docs/signalis.png) |
 | **Giorno Giovanna** | **Meimei & Meowl** |
 | ![Giorno em uma conversa de demonstração](docs/giorno.png) | ![Meimei e Meowl na neve](docs/meimei.png) |
+
+## Overlay de voz nos jogos
+
+1. Em **Configurações → Atividade e jogos → Overlay nos jogos**, ative **Mostrar participantes da chamada**.
+2. Escolha um dos quatro cantos e a opacidade de 40% a 100%. Para esconder a lista durante o silêncio, ative **Mostrar só quem está falando**.
+3. Entre em uma chamada e traga o jogo para a frente. Prefira o modo janela ou janela sem bordas. Se o jogo não aparecer na lista, volte a **Atividade e jogos**, clique em **Adicione-o!** e selecione o jogo aberto.
+
+![Exemplo do overlay com Nico falando, Bia com o microfone desligado e Mika com o áudio desativado](docs/overlay.png)
+
+*Exemplo com participantes fictícios. O verde e as barras indicam quem fala. Os ícones riscados indicam microfone ou áudio desativado.*
+
+O overlay mostra até oito nomes conforme o espaço disponível. Quem fala tem prioridade. A indicação **+N** conta os demais participantes. Os cliques passam para o jogo. O painel some ao sair do jogo, trocar de janela ou encerrar a chamada.
+
+O Nepocord reconhece alguns jogos automaticamente e respeita os jogos ocultos. Você pode deixar o compartilhamento de atividade desligado. O painel usa uma janela separada do Windows e não injeta código no jogo. Alguns jogos protegidos e o modo de tela cheia exclusiva podem impedir a exibição. Se transmitir ou gravar o monitor inteiro, os nomes podem aparecer na gravação.
 
 ## Atividade e jogos
 

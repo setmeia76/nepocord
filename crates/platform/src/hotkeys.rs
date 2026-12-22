@@ -249,7 +249,9 @@ impl Hotkeys {
 		push_to_talk: bool,
 		_runtime: &tokio::runtime::Runtime,
 	) {
-		let next = keybinds.global_enabled.then(|| {
+		// Rebuilding the owned chords copies key names. Compare borrowed
+		// bindings first; registration changes are rare even in a busy call.
+		let requested = || {
 			KeybindAction::ALL
 				.into_iter()
 				.filter(|action| {
@@ -258,14 +260,20 @@ impl Hotkeys {
 				.flat_map(|action| {
 					keybinds
 						.global_chords(action)
-						.cloned()
 						.map(move |chord| (action, chord))
 				})
-				.collect::<Vec<_>>()
-		});
-		if self.bindings == next {
+		};
+		if match &self.bindings {
+			None => !keybinds.global_enabled,
+			Some(bindings) => {
+				keybinds.global_enabled && bindings.iter().map(|(a, c)| (*a, c)).eq(requested())
+			}
+		} {
 			return;
 		}
+		let next = keybinds
+			.global_enabled
+			.then(|| requested().map(|(a, c)| (a, c.clone())).collect::<Vec<_>>());
 		self.bindings = next.clone();
 		self.unregister_all();
 
