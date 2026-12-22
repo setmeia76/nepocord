@@ -32,7 +32,7 @@ jobs:
       - name: Testar chamadas, notificações, preferências, armazenamento e interface
         run: cargo test --locked -p client-core -p model -p local-store -p ui --lib --no-fail-fast
       - name: Testar o overlay e as leituras locais do Wireless Battery e do Spotify
-        run: cargo test --locked -p platform --lib -- voice_overlay:: wireless_battery::tests spotify_session::tests
+        run: cargo test --locked -p platform --lib -- voice_overlay wireless_battery::tests spotify_session::tests
       - name: Testar os efeitos de voz
         run: cargo test --locked -p discord-voice --lib audio::studio::tests
       - name: Testar a extensão de atividade
