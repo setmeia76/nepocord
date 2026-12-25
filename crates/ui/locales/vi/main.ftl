@@ -1697,6 +1697,7 @@ join-server-show-join-enter-an-invite-below-to-join-an-existing-server = Nhập 
 # Context: show_join
 join-server-show-join-join-a-server = Tham gia một máy chủ
 # Context: body
+join-server-status-discord-10008 = Discord không thể hoàn tất việc tham gia (10008). Hãy kiểm tra tài khoản trong ứng dụng chính thức.
 join-server-status-invite-accepted = Lời mời đã được chấp nhận. Đang chờ truy cập máy chủ.
 # Context: body
 join-server-status-offline-preview = Xem trước ngoại tuyến - việc tham gia máy chủ bị vô hiệu hóa.

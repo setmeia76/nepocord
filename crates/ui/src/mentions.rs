@@ -32,6 +32,7 @@ pub struct Menu {
 	follow: bool,
 	/// Leave custom emoji that need Nitro out of `:` suggestions.
 	pub hide_nitro_emojis: bool,
+	pub personal_media: bool,
 	pub editing: bool,
 }
 pub struct Pick {
@@ -651,6 +652,7 @@ impl Menu {
 		let Some((range, query, kind)) = cursor.and_then(|cursor| query(draft, cursor)) else {
 			*self = Self {
 				hide_nitro_emojis: self.hide_nitro_emojis,
+				personal_media: self.personal_media,
 				editing: self.editing,
 				..Self::default()
 			};
@@ -800,7 +802,7 @@ impl Menu {
 					for emoji in guild.emojis.iter().flatten() {
 						if let Some(rank) = rank(&query, &emoji.name, Id(0)).or(source_match)
 							&& emoji.valid()
-							&& (state.can_send(channel)
+							&& ((!self.personal_media && state.can_send(channel))
 								|| state
 									.custom_emoji_unavailable_reason(channel, guild.id, emoji)
 									.is_none())

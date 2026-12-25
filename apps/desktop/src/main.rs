@@ -473,6 +473,7 @@ fn main() -> eframe::Result {
 					state.generation,
 					channel,
 					selection.clone(),
+					None,
 					runtime.handle(),
 					&ctx,
 					true,
@@ -6631,6 +6632,9 @@ impl Desktop {
 			return;
 		}
 		if let Some(window_blur) = &mut self.window_blur {
+			if user_transparent && window_blur.clear_surface() {
+				ctx.request_repaint();
+			}
 			#[cfg(target_os = "linux")]
 			{
 				let shape = custom_alpha.then(|| {
@@ -7185,7 +7189,11 @@ impl eframe::App for Desktop {
 			window_visible.is_some(),
 			window_visible,
 		);
+		let minimized = self.tray_window.tray_minimized
+			|| ctx.input(|input| input.viewport().minimized == Some(true));
+		// On Windows a minimized window may still report itself as visible.
 		if self.tray_window.hidden
+			|| minimized
 			|| window_visible == Some(false)
 			|| ctx.input(|input| input.viewport().visible() == Some(false))
 		{
@@ -7203,8 +7211,6 @@ impl eframe::App for Desktop {
 		// exist (Hyprland); it counts as minimized, not as hiding to the tray.
 		let hidden_or_closing = (self.tray_window.hidden && !self.tray_window.tray_minimized)
 			|| ctx.input(|input| input.viewport().close_requested());
-		let minimized = self.tray_window.tray_minimized
-			|| ctx.input(|input| input.viewport().minimized == Some(true));
 		let active = self.state.user.is_some()
 			&& (self.state.demo || self.state.auth == AuthState::Authenticated);
 		#[cfg(target_os = "windows")]
@@ -8034,8 +8040,13 @@ impl eframe::App for Desktop {
 				// The timeline row cancels its own upload, not files loading for the next message.
 				self.uploads.cancel_transfer();
 			}
-			if let Some((generation, channel, assets, draft)) =
-				self.messaging.image_share_requested.take()
+			if let Some(ui::ImageShareRequest {
+				generation,
+				channel,
+				assets,
+				draft,
+				personal,
+			}) = self.messaging.image_share_requested.take()
 				&& generation == self.state.generation
 				&& self.state.selected == Some(channel)
 				&& self.state.can_send(channel)
@@ -8044,6 +8055,7 @@ impl eframe::App for Desktop {
 					self.state.generation,
 					channel,
 					(assets, draft),
+					personal,
 					self.runtime.handle(),
 					&ctx,
 					self.state.demo,

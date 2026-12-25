@@ -1619,6 +1619,7 @@ join-server-show-join-enter-an-invite-below-to-join-an-existing-server = 기존 
 # Context: show_join
 join-server-show-join-join-a-server = 서버 참가
 # Context: body
+join-server-status-discord-10008 = Discord에서 참가 처리를 완료하지 못했어요(10008). 공식 앱에서 계정을 확인하세요.
 join-server-status-invite-accepted = 초대를 수락했습니다. 서버 접근을 기다리는 중입니다.
 # Context: body
 join-server-status-offline-preview = 오프라인 미리보기 — 서버 참가가 비활성화되어 있습니다.

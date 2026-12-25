@@ -1585,6 +1585,7 @@ join-server-show-join-enter-an-invite-below-to-join-an-existing-server = Podaj p
 # Context: show_join
 join-server-show-join-join-a-server = Dołącz do serwera
 # Context: body
+join-server-status-discord-10008 = Discord nie mógł dokończyć dołączania (10008). Sprawdź swoje konto w oficjalnej aplikacji.
 join-server-status-invite-accepted = Zaproszenie zaakceptowane. Oczekiwanie na dostęp do serwera.
 # Context: body
 join-server-status-offline-preview = Podgląd offline — dołączanie do serwerów jest wyłączone.

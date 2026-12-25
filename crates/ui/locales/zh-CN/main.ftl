@@ -1655,6 +1655,7 @@ join-server-show-join-enter-an-invite-below-to-join-an-existing-server = 在下�
 # Context: show_join
 join-server-show-join-join-a-server = 加入服务器
 # Context: body
+join-server-status-discord-10008 = Discord 未能完成加入操作（10008）。请在官方应用中检查你的账号。
 join-server-status-invite-accepted = 邀请已接受。等待访问服务器。
 # Context: body
 join-server-status-offline-preview = 离线预览：加入服务器已禁用。

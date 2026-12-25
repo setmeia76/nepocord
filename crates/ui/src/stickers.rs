@@ -70,6 +70,38 @@ fn matches(sticker: &Sticker, source: &str, query: &str) -> bool {
 			.any(|text| text.to_lowercase().contains(query))
 }
 
+/// A local image selection may only use available artwork from a joined
+/// server. Recheck recent entries against the live catalog before insertion.
+pub(crate) fn can_share_media(state: &State, sticker: &Sticker) -> bool {
+	use model::permissions as p;
+	let (Some(channel), Some(source)) = (state.selected, sticker.guild_id) else {
+		return false;
+	};
+	state.sticker_requires_nitro(sticker)
+		&& sticker.valid()
+		&& sticker.available
+		&& matches!(sticker.format_type, 1..=4)
+		&& state.can_send(channel)
+		&& state.permission(channel, p::USE_EXTERNAL_STICKERS) == Some(true)
+		// Only static PNG and GIF have a compact link. APNG and Lottie
+		// need the ordinary attachment pipeline for conversion.
+		&& (state.can_attach(channel)
+			|| (matches!(sticker.format_type, 1 | 4)
+				&& state.permission(channel, p::EMBED_LINKS) == Some(true)))
+		&& state
+			.guild(source)
+			.and_then(|guild| guild.stickers.as_deref())
+			.is_some_and(|catalog| {
+				catalog.iter().any(|item| {
+					item.id == sticker.id
+						&& item.guild_id == Some(source)
+						&& item.available
+						&& item.format_type == sticker.format_type
+						&& item.name == sticker.name
+				})
+			})
+}
+
 impl Browser {
 	pub fn focus(&mut self, sticker: &Sticker) {
 		self.query.clear();
@@ -209,12 +241,8 @@ impl Browser {
 									ui.horizontal(|ui| {
 										for sticker in row {
 											ui.push_id(sticker.id, |ui| {
-												let enabled = state.can_send_sticker(sticker)
-													|| (image_fallback
-														&& sticker.valid() && sticker.available
-														&& state.selected.is_some_and(|channel| {
-															state.can_send(channel)
-														}));
+												let media = image_fallback && can_share_media(state, sticker);
+												let enabled = media || state.can_send_sticker(sticker);
 												let response = ui
 													.add_enabled_ui(enabled, |ui| {
 														avatars.sticker_image(
@@ -236,7 +264,13 @@ impl Browser {
 												if response.clicked() {
 													chosen = Some((*sticker).clone());
 												}
-												if !enabled {
+												if media && state.personal_owner() {
+													response.on_hover_text(if sticker.format_type == 3 {
+														"Inserir imagem estática no rascunho"
+													} else {
+														"Inserir figurinha como mídia no rascunho"
+													});
+												} else if !enabled {
 													response.on_disabled_hover_text(
 														crate::i18n::translate_if_key(
 															if !image_fallback
@@ -566,6 +600,76 @@ mod tests {
 			available: true,
 		}
 	}
+	#[test]
+	fn personal_media_is_draft_only_and_requires_a_current_sticker() {
+		let mut state = test_support::demo_state();
+		test_support::seed_stickers(&mut state);
+		state.stickers.external_allowed = false;
+		let item = state.stickers.recent[0].clone();
+		// Its own guild and standard packs keep their native action.
+		assert!(!can_share_media(&state, &item));
+		state.selected = Some(Id(22));
+		assert!(!can_share_media(
+			&state,
+			&state.stickers.packs[0].stickers[0]
+		));
+		state.drafts.insert(Id(22), "Keep this".into());
+		assert!(can_share_media(&state, &item));
+		assert!(!state.can_send_sticker(&item));
+		assert_eq!(state.drafts[&Id(22)], "Keep this");
+		state.stickers.external_allowed = true;
+		assert!(!can_share_media(&state, &item));
+		state.stickers.external_allowed = false;
+		let mut stale = item.clone();
+		stale.format_type = 4;
+		assert!(!can_share_media(&state, &stale));
+		state.guilds[0].stickers.as_mut().unwrap()[0].available = false;
+		assert!(!can_share_media(&state, &item));
+		state.guilds.clear();
+		assert!(!can_share_media(&state, &item));
+	}
+
+	#[test]
+	fn personal_media_obeys_destination_permissions() {
+		use model::permissions as p;
+		let mut state = test_support::demo_state();
+		test_support::seed_stickers(&mut state);
+		state.stickers.external_allowed = false;
+		let mut source = state.guilds[0].clone();
+		source.id = Id(99);
+		let mut item = state.stickers.recent[0].clone();
+		item.guild_id = Some(source.id);
+		item.id = Id(77777);
+		source.stickers = Some(vec![item.clone()]);
+		state.guilds.push(source);
+		for (bits, allowed) in [
+			(p::ATTACH_FILES, false),
+			(p::USE_EXTERNAL_STICKERS, false),
+			(p::USE_EXTERNAL_STICKERS | p::ATTACH_FILES, true),
+			(p::USE_EXTERNAL_STICKERS | p::EMBED_LINKS, true),
+		] {
+			state
+				.permissions
+				.guilds
+				.get_mut(&Id(10))
+				.unwrap()
+				.roles
+				.as_mut()
+				.unwrap()[0]
+				.bits = p::VIEW_CHANNEL | p::SEND_MESSAGES | bits;
+			state.permissions.clear_cache();
+			assert_eq!(can_share_media(&state, &item), allowed);
+		}
+		// The channel can embed a GIF but cannot attach a converted APNG.
+		for format in [2, 3, 4, 5] {
+			item.format_type = format;
+			state.guilds[1].stickers.as_mut().unwrap()[0].format_type = format;
+			assert_eq!(can_share_media(&state, &item), format == 4);
+		}
+		state.selected = None;
+		assert!(!can_share_media(&state, &item));
+	}
+
 	fn label_rect(shape: &egui::Shape, label: &str) -> Option<egui::Rect> {
 		match shape {
 			egui::Shape::Text(text) if text.galley.job.text == label => {

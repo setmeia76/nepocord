@@ -371,7 +371,18 @@ impl MessagingUi {
 			sw: 0,
 			se: 0,
 		};
-		if let Some(profile) = &state.own_profile.data {
+		let personal = state.user.as_ref().and_then(|user| {
+			profiles::PersonalStyle::for_card(
+				ui.ctx(),
+				self.personal_style(state),
+				state,
+				user,
+				state.own_profile.data.as_ref(),
+			)
+		});
+		if let Some(style) = personal {
+			style.banner(ui, banner, corner.nw);
+		} else if let Some(profile) = &state.own_profile.data {
 			self.avatars
 				.paint_banner(ui, profile, banner, corner, state.demo);
 		} else {
@@ -431,7 +442,7 @@ impl MessagingUi {
 			})
 			.show(ui, |ui| {
 				ui.set_width(ui.available_width());
-				self.account_identity_card(ui, state, commands);
+				self.account_identity_card(ui, state, commands, personal);
 				if let Some(user) = &state.user {
 					let guild = state
 						.selected
@@ -713,8 +724,12 @@ impl MessagingUi {
 		ui: &mut egui::Ui,
 		state: &mut State,
 		commands: &mut Vec<Command>,
+		personal: Option<profiles::PersonalStyle>,
 	) {
 		let colors = design::palette(ui);
+		let name_color = personal.map_or(colors.text_strong, |style| {
+			design::role_name_color(style.colors.primary, colors.base, colors.text_strong)
+		});
 		egui::Frame::new()
 			.fill(colors.base)
 			.corner_radius(8)
@@ -731,10 +746,8 @@ impl MessagingUi {
 				let mut identity_clicked = false;
 				let name_response = ui
 					.add(
-						egui::Label::new(
-							design::semibold(ui, &name, 20.0).color(colors.text_strong),
-						)
-						.wrap(),
+						egui::Label::new(design::semibold(ui, &name, 20.0).color(name_color))
+							.wrap(),
 					)
 					.on_hover_cursor(egui::CursorIcon::PointingHand);
 				name_response
@@ -1768,7 +1781,7 @@ mod tests {
 					ui.scope_builder(
 						egui::UiBuilder::new()
 							.max_rect(Rect::from_min_size(Pos2::ZERO, vec2(340.0, 300.0))),
-						|ui| view.account_identity_card(ui, &mut state, &mut commands),
+						|ui| view.account_identity_card(ui, &mut state, &mut commands, None),
 					);
 				},
 			);

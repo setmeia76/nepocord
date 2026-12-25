@@ -1673,6 +1673,7 @@ join-server-show-join-enter-an-invite-below-to-join-an-existing-server = Вве�
 # Context: show_join
 join-server-show-join-join-a-server = Присоединиться к серверу
 # Context: body
+join-server-status-discord-10008 = Discord не удалось завершить присоединение (10008). Проверьте учётную запись в официальном приложении.
 join-server-status-invite-accepted = Приглашение принято. Ожидание доступа к серверу.
 # Context: body
 join-server-status-offline-preview = Офлайн-просмотр — присоединение к серверам отключено.

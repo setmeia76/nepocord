@@ -10,11 +10,13 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 *Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
-## [Nepocord 0.3.4 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.4)
+## [Nepocord 0.3.5 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.5)
 
-**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.4/Nepocord-Rust-0.3.4-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.4/Nepocord-Rust-0.3.4-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.4/SHA256SUMS.txt)
+**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.5/Nepocord-Rust-0.3.5-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.5/Nepocord-Rust-0.3.5-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.5/SHA256SUMS.txt)
 
-**Novo nesta versão** — [veja quem está na chamada enquanto joga](#overlay-de-voz-nos-jogos). O overlay é opcional e vem desligado.
+**Correções da 0.3.5** — As chamadas em DMs identificam o outro participante mesmo quando o Discord inclui sua conta na lista. Tópicos silenciados respeitam o prazo e as preferências da categoria. Minimizar a janela também libera imagens ociosas. [Veja o que mudou e como testar](docs/compatibilidade-0.3.5.md).
+
+Para [ver os participantes da chamada enquanto joga](#overlay-de-voz-nos-jogos), ative o overlay nas configurações de atividade.
 
 Clique com o botão direito no **ícone das DMs** para abrir as **Notificações recentes**. Pelo teclado, dê foco ao ícone e use **Shift+F10**. Escolha uma DM ou menção para ir até a mensagem. Se o Discord informou só a contagem, o atalho abre o canal. O menu mantém até 20 itens na memória da sessão e preserva a opção de marcar tudo como lido. [Veja o menu em uma conversa de demonstração](docs/notificacoes.png).
 
@@ -39,7 +41,7 @@ Confira [como medir o consumo](docs/validacao.md#memória-na-versão-021) no Win
 ## Instalar
 
 1. Para uma instalação nova, prefira o MSI. O EXE oferece um assistente em português. Escolha um único formato. Para mudar de formato, desinstale a versão anterior primeiro.
-2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.4/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.4-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
+2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.5/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.5-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
 3. Encerre outras instâncias do Nepocord e execute o instalador. Ele instala apenas para o usuário atual em `%LOCALAPPDATA%\Programs\Nepocord Rust Edition` e cria um atalho no menu Iniciar.
 4. Abra o Nepocord e escolha o método de login. A interface de conversa roda nativamente. Uma janela temporária do sistema pode ser necessária para login ou verificação, incluindo CAPTCHA. Mantenha o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
 

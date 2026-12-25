@@ -131,6 +131,18 @@ fn horizontal_gradient(rect: Rect, radius: f32, left: Color32, right: Color32) -
 }
 
 impl Avatars {
+	/// The banner has square lower corners where the body of the card begins.
+	pub(crate) fn banner_gradient(ui: &egui::Ui, mut rect: Rect, radius: u8, colors: [Color32; 2]) {
+		let painter = ui.painter().with_clip_rect(rect);
+		rect.max.y += f32::from(radius);
+		painter.add(horizontal_gradient(
+			rect,
+			f32::from(radius),
+			colors[0],
+			colors[1],
+		));
+	}
+
 	/// Cached artwork for `key`, requesting it when missing. Demo artwork is generated locally.
 	fn cosmetic(&mut self, ctx: &egui::Context, key: &str, demo: bool) -> Option<TextureHandle> {
 		#[cfg(any(test, feature = "demo"))]

@@ -3261,8 +3261,120 @@ fn record_guild_tag_opener(ui: &egui::Ui, response: &egui::Response) {
 	}
 }
 
+/// Local presentation only. Never insert this into a profile, badge catalog or user payload.
+#[derive(Clone, Copy)]
+pub(crate) struct PersonalStyle {
+	pub(crate) colors: model::server_roles::Colors,
+	preview_badge: bool,
+}
+
+impl PersonalStyle {
+	pub(crate) fn for_card(
+		ctx: &egui::Context,
+		style: u8,
+		state: &State,
+		user: &User,
+		profile: Option<&model::UserProfile>,
+	) -> Option<Self> {
+		let (primary, secondary) = match style {
+			1 => (0x9765ff, 0xff5eae),
+			2 => (0x4785ff, 0x22e1e8),
+			3 => (0xffca46, 0xff7538),
+			_ => return None,
+		};
+		if user.webhook
+			|| !state.user.as_ref().is_some_and(|me| me.id == user.id)
+			|| profile.is_some_and(|p| p.user.id != user.id || p.private)
+			|| crate::interface_tweaks::on(ctx, extensions::InterfaceTweak::PlainProfiles)
+		{
+			return None;
+		}
+		let premium = model::badges::id::PREMIUM_TENURE;
+		let native = |p: &model::UserProfile| {
+			p.badges.iter().any(|b| b.number() == Some(premium))
+				|| p.badge_catalog
+					.as_ref()
+					.and_then(|c| c.get(premium))
+					.is_some_and(|b| b.owned)
+		};
+		Some(Self {
+			colors: model::server_roles::Colors {
+				primary,
+				secondary: Some(secondary),
+				tertiary: None,
+			},
+			preview_badge: state.premium_type == 0
+				&& !profile.is_some_and(native)
+				&& !state.own_profile.data.as_ref().is_some_and(native),
+		})
+	}
+
+	pub(crate) fn banner(self, ui: &mut egui::Ui, rect: Rect, radius: u8) {
+		if !ui.is_rect_visible(rect) {
+			return;
+		}
+		let accent = design::palette(ui).accent;
+		let stops = [
+			self.colors.primary,
+			self.colors.secondary.unwrap_or(self.colors.primary),
+		];
+		Avatars::banner_gradient(
+			ui,
+			rect,
+			radius,
+			stops.map(|c| design::mix(rgb(c), accent, 0.12)),
+		);
+		// Two quiet arcs across the gradient. No artwork fetches or animation timer.
+		let painter = ui
+			.painter()
+			.with_clip_rect(rect.shrink2(vec2(f32::from(radius), 0.0)));
+		for (x, y, r) in [(0.4, 1.85, 1.78), (0.65, -1.15, 2.0)] {
+			painter.circle_stroke(
+				rect.min + vec2(rect.width() * x, rect.height() * y),
+				rect.height() * r,
+				Stroke::new(1.3, Color32::from_white_alpha(82)),
+			);
+		}
+		if !self.preview_badge {
+			return;
+		}
+		let text = crate::i18n::translate("badges-nitro");
+		let label = painter.layout_no_wrap(
+			text.clone(),
+			egui::FontId::new(13., design::semibold_family(ui.ctx())),
+			Color32::WHITE,
+		);
+		let center = rect.center();
+		let pill = Rect::from_center_size(center, vec2(label.size().x + 38., label.size().y + 8.));
+		painter.rect_filled(pill, 12, Color32::from_rgb(35, 24, 63));
+		icons::paint(
+			&painter,
+			Icon::Sparkle,
+			Rect::from_center_size(pos2(pill.left() + 15., center.y), Vec2::splat(15.)),
+			rgb(0xffda86),
+		);
+		painter.galley(
+			pos2(pill.left() + 27., center.y - label.size().y * 0.5),
+			label,
+			Color32::WHITE,
+		);
+		let hint = format!(
+			"{text} · {}",
+			crate::i18n::translate("studio-local-preview")
+		);
+		let response = ui.interact(
+			pill,
+			ui.scope_id().with("personal-badge"),
+			egui::Sense::hover(),
+		);
+		response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &hint));
+		response.on_hover_text(hint);
+	}
+}
+
 #[derive(Default)]
 pub struct ProfileSession {
+	pub(crate) personal_style: u8,
 	/// This account's own custom status, which presence updates never carry for itself.
 	pub(crate) own_status: String,
 	/// Why no call can start this frame, whichever channel; set by the view before drawing.
@@ -4092,6 +4204,7 @@ fn card_view(
 		)
 	});
 	let own_card = state.user.as_ref().is_some_and(|own| own.id == user.id);
+	let personal = PersonalStyle::for_card(ui.ctx(), session.personal_style, state, user, data);
 	let catalog = data.and_then(|d| d.badge_catalog.as_deref());
 	// A clicked badge: where to anchor the menu and which badge it was.
 	let mut badge_click: Option<(Pos2, Option<u32>)> = None;
@@ -4139,7 +4252,7 @@ fn card_view(
 		}
 
 		// Header: banner, overlapping avatar with presence, badge pill.
-		let has_banner = data.as_ref().and_then(|d| d.banner_url()).is_some();
+		let has_banner = personal.is_none() && data.as_ref().and_then(|d| d.banner_url()).is_some();
 		let sense = if has_banner {
 			egui::Sense::click()
 		} else {
@@ -4195,7 +4308,9 @@ fn card_view(
 				se: 0,
 			}
 		};
-		if let Some(data) = data {
+		if let Some(style) = personal {
+			style.banner(ui, banner, top_corners.nw);
+		} else if let Some(data) = data {
 			avatars.paint_banner(ui, data, banner, top_corners, state.demo);
 		} else {
 			ui.painter().rect_filled(banner, top_corners, colors.raised);
@@ -4510,19 +4625,23 @@ fn card_view(
 								),
 								egui::Layout::left_to_right(egui::Align::Center),
 								|ui| {
-									// Like Discord, the profile name stays neutral (roles show as
-									// chips) unless the account wears a Nitro name style.
+									// Keep the real name style intact underneath a local preview.
 									crate::name_styles::label(
 										ui,
-										crate::name_styles::style(
-											data.map_or(user, |data| &data.user),
-										),
+										personal
+											.is_none()
+											.then(|| {
+												crate::name_styles::style(
+													data.map_or(user, |data| &data.user),
+												)
+											})
+											.flatten(),
 										&display,
 										egui::FontId::new(
 											if full { 26.0 } else { 20.0 },
 											design::semibold_family(ui.ctx()),
 										),
-										None,
+										personal.map(|style| style.colors),
 										if full { theme.card } else { theme.panel },
 										theme.text,
 										egui::Sense::hover(),
@@ -6043,6 +6162,98 @@ pub fn show_guild_tag(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn personal_card_preview_is_local_to_the_owner_and_respects_real_badges() {
+		let ctx = egui::Context::default();
+		let mut state = test_support::demo_state();
+		state.premium_type = 0;
+		state.own_profile.data = None;
+		let own = state.user.clone().unwrap();
+		let other = test_support::message(1, Id(22)).author;
+		assert!(PersonalStyle::for_card(&ctx, 1, &state, &other, None).is_none());
+		for style in [0, 4, 255] {
+			assert!(PersonalStyle::for_card(&ctx, style, &state, &own, None).is_none());
+		}
+		let mut profile = synthetic(&own, None);
+		profile.badges.clear();
+		profile.badge_catalog = None;
+		for style in 1..=3 {
+			let preview =
+				PersonalStyle::for_card(&ctx, style, &state, &own, Some(&profile)).unwrap();
+			assert!(preview.preview_badge && preview.colors.valid());
+			assert_ne!(preview.colors.secondary, Some(preview.colors.primary));
+		}
+		assert!(profile.badges.is_empty());
+		assert_eq!(state.premium_type, 0);
+		profile.badges.push(model::ProfileBadge {
+			id: "premium".into(),
+			description: "Nitro".into(),
+			icon: None,
+			art: None,
+		});
+		assert!(
+			!PersonalStyle::for_card(&ctx, 1, &state, &own, Some(&profile))
+				.unwrap()
+				.preview_badge
+		);
+		for tier in 1..=3 {
+			state.premium_type = tier;
+			assert!(
+				!PersonalStyle::for_card(&ctx, 1, &state, &own, None)
+					.unwrap()
+					.preview_badge
+			);
+		}
+		tweaks(&ctx, &[extensions::InterfaceTweak::PlainProfiles]);
+		assert!(PersonalStyle::for_card(&ctx, 1, &state, &own, None).is_none());
+	}
+
+	#[test]
+	fn personal_badge_is_painted_once_on_the_owners_popout_and_full_card() {
+		let mut state = test_support::demo_state();
+		state.premium_type = 0;
+		state.own_profile.data = None;
+		let own = state.user.clone().unwrap();
+		for full in [false, true] {
+			let ctx = egui::Context::default();
+			let mut session = ProfileSession {
+				personal_style: 2,
+				full,
+				..Default::default()
+			};
+			let mut painted = String::new();
+			for _ in 0..2 {
+				let output = ctx.run_ui(input(vec2(1200.0, 800.0), vec![]), |ui| {
+					show_with_session(
+						ui,
+						&own,
+						None,
+						&state,
+						&mut Avatars::default(),
+						&mut None,
+						&mut FormatCache::default(),
+						false,
+						pos2(320.0, 80.0),
+						&mut session,
+					);
+				});
+				painted.clear();
+				for shape in &output.shapes {
+					text(&shape.shape, &mut painted);
+				}
+				output.drop_without_applying_deltas();
+			}
+			assert_eq!(
+				painted
+					.matches(&crate::i18n::translate("badges-nitro"))
+					.count(),
+				1,
+				"{painted}"
+			);
+		}
+	}
+
 	/// Checks that role names with control characters or past the role-name limit still
 	/// produce a role target the host accepts.
 	#[test]

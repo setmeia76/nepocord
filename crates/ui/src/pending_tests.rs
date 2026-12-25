@@ -223,7 +223,13 @@ fn artwork_restores_the_original_draft_and_legacy_pngs_still_get_inspected() {
 	state.drafts.insert(channel, legacy.into());
 	view.submit_composer(&mut state, &ctx, &mut commands);
 	assert!(commands.is_empty());
-	let (_, _, assets, draft) = view.image_share_requested.take().unwrap();
+	let crate::ImageShareRequest {
+		assets,
+		draft,
+		personal,
+		..
+	} = view.image_share_requested.take().unwrap();
+	assert!(personal.is_none());
 	assert_eq!(draft, legacy);
 	assert_eq!(
 		assets[0].url().as_deref(),

@@ -479,7 +479,7 @@ pub struct Uploads {
 	pub anonymise_names: bool,
 	external: Option<ExternalUploading>,
 	public_result: Option<Result<String, model::public_upload::Error>>,
-	image_draft: Option<String>,
+	image_draft: Option<(String, Option<client_core::personal::MediaOptions>)>,
 	scope: Option<(u64, Id)>,
 	selected: Vec<Chosen>,
 	next_key: u64,
@@ -694,6 +694,7 @@ impl Uploads {
 		generation: u64,
 		channel: Id,
 		(assets, draft): (Vec<model::ImageShare>, String),
+		personal: Option<client_core::personal::MediaOptions>,
 		runtime: &tokio::runtime::Handle,
 		context: &egui::Context,
 		demo: bool,
@@ -714,6 +715,10 @@ impl Uploads {
 			.collect::<Option<Vec<_>>>()
 			.ok_or("Unsupported emoji or sticker artwork")?;
 		let count = sources.len();
+		let emoji_edge = match personal.as_ref().map(|options| options.edge) {
+			Some(edge @ (48 | 80 | 128)) => u32::from(edge),
+			_ => EMOJI_EDGE,
+		};
 		let cancelled = Arc::new(AtomicBool::new(false));
 		let flag = cancelled.clone();
 		let (send, result) = mpsc::sync_channel(1);
@@ -751,7 +756,7 @@ impl Uploads {
 							output_format = image::ImageFormat::Gif;
 							filename = filename.replace(".png", ".gif");
 						}
-						let edge = if emoji { EMOJI_EDGE } else { STICKER_EDGE };
+						let edge = if emoji { emoji_edge } else { STICKER_EDGE };
 						let bytes =
 							compact_artwork(&bytes, format, output_format, edge, &prepare_flag)?;
 						let thumbnail = decode_preview(&bytes, PREVIEW_EDGE)
@@ -779,7 +784,7 @@ impl Uploads {
 			cancelled,
 			files: Arc::new(AtomicUsize::new(count)),
 		});
-		self.image_draft = Some(draft);
+		self.image_draft = Some((draft, personal));
 		Ok(())
 	}
 	pub fn image_send(
@@ -793,7 +798,7 @@ impl Uploads {
 		if self.busy() {
 			return None;
 		}
-		let draft = self.image_draft.take()?;
+		let (draft, personal) = self.image_draft.take()?;
 		if self.scope != state.selected.map(|channel| (state.generation, channel))
 			|| self.selected.is_empty()
 		{
@@ -804,7 +809,16 @@ impl Uploads {
 			.iter()
 			.map(|chosen| chosen.source.filename())
 			.collect();
-		let command = state.prepare_image_send(&names)?;
+		let command = if let Some(options) = personal {
+			let Some(cmd) = state.prepare_personal_images(&names, &draft, &options) else {
+				// A permission change or slowmode must not leave the files staged twice.
+				self.remove();
+				return None;
+			};
+			cmd
+		} else {
+			state.prepare_image_send(&names)?
+		};
 		let channel = state.selected?;
 		// A newer draft typed during preparation belongs to the next message.
 		if state.drafts.get(&channel) == Some(&draft) {
@@ -1638,6 +1652,7 @@ mod tests {
 						1,
 						Id(2),
 						(vec![invalid], String::new()),
+						None,
 						&runtime,
 						&context,
 						true
@@ -1671,6 +1686,7 @@ mod tests {
 					1,
 					channel,
 					(vec![asset], String::new()),
+					None,
 					&runtime,
 					&context,
 					true,
@@ -1692,6 +1708,7 @@ mod tests {
 				1,
 				channel,
 				(vec![asset], String::new()),
+				None,
 				&runtime,
 				&context,
 				true,
@@ -1707,6 +1724,7 @@ mod tests {
 				1,
 				Id(2),
 				(vec![asset], String::new()),
+				None,
 				&runtime,
 				&context,
 				true,
@@ -1727,6 +1745,7 @@ mod tests {
 					1,
 					Id(3),
 					(vec![asset], String::new()),
+					None,
 					&runtime,
 					&context,
 					true

@@ -1648,6 +1648,7 @@ join-server-show-join-enter-an-invite-below-to-join-an-existing-server = Inseris
 # Context: show_join
 join-server-show-join-join-a-server = Unisciti a un server
 # Context: body
+join-server-status-discord-10008 = Discord non ha completato l’accesso (10008). Controlla il tuo account nell’app ufficiale.
 join-server-status-invite-accepted = Invito accettato. In attesa dell'accesso al server.
 # Context: body
 join-server-status-offline-preview = Anteprima offline: l'accesso ai server è disabilitato.

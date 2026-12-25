@@ -452,6 +452,7 @@ enum Used {
 pub(crate) struct Picker {
 	/// Lock custom emoji that need Nitro instead of offering them through image sharing.
 	pub hide_nitro_emojis: bool,
+	pub personal_media: bool,
 	/// Device preference: resting on the GIF button loads the picker home before it opens.
 	pub preload: bool,
 	stickers: crate::stickers::Browser,
@@ -482,6 +483,7 @@ impl Default for Picker {
 		// Initialize the static catalog during application creation, outside rendering.
 		Self {
 			hide_nitro_emojis: false,
+			personal_media: false,
 			preload: false,
 			stickers: crate::stickers::Browser::default(),
 			reaction: None,
@@ -1022,7 +1024,10 @@ impl Picker {
 	}
 
 	fn pick_sticker(&self, state: &State, sticker: model::Sticker) -> Pick {
-		if self.images() && !state.can_send_sticker(&sticker) {
+		if self.images()
+			&& !state.can_send_sticker(&sticker)
+			&& crate::stickers::can_share_media(state, &sticker)
+		{
 			Pick::Insert(
 				model::ImageShare::Sticker {
 					id: sticker.id,
@@ -1060,6 +1065,19 @@ impl Picker {
 			return false;
 		}
 		if self.shares_emoji(state, emoji, custom) {
+			if self.personal_media {
+				return custom.is_some_and(|(guild, item)| {
+					self.channel.is_some_and(|channel| {
+						state.can_send(channel)
+							&& state
+								.custom_emoji_unavailable_reason(channel, guild.id, item)
+								.is_none()
+							&& (state.can_attach(channel)
+								|| state.permission(channel, model::permissions::EMBED_LINKS)
+									== Some(true))
+					})
+				});
+			}
 			return self.channel.is_some_and(|channel| state.can_send(channel));
 		}
 		match self.reaction {

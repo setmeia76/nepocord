@@ -1583,6 +1583,7 @@ join-server-show-join-enter-an-invite-below-to-join-an-existing-server = 既存�
 # Context: show_join
 join-server-show-join-join-a-server = サーバーに参加する
 # Context: body
+join-server-status-discord-10008 = Discord で参加処理を完了できませんでした（10008）。公式アプリでアカウントを確認してください。
 join-server-status-invite-accepted = 招待を承認しました。サーバーへのアクセスを待っています。
 # Context: body
 join-server-status-offline-preview = オフライン プレビュー — サーバーへの参加は無効になっています。

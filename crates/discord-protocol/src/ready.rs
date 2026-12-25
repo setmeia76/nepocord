@@ -142,6 +142,9 @@ impl Envelope<'_> {
 		// With deduplicated users (unofficial `DEDUPE_USER_OBJECTS`), a conversation lists
 		// `recipient_ids` and the profiles are in `users`. An ID without a profile is dropped.
 		let mut private_channels = self.private_channels.items;
+		for channel in &mut private_channels {
+			channel.exclude_local_recipient(self.user.id);
+		}
 		if private_channels
 			.iter()
 			.any(|channel| channel.recipients.is_empty() && !channel.recipient_ids.is_empty())
@@ -656,6 +659,36 @@ mod tests {
 				);
 			}
 		}
+	}
+
+	#[test]
+	fn private_channels_exclude_the_local_account_before_voice_and_navigation() {
+		let mut payload = fixture();
+		payload["users"] = json!([
+			{"id":"9","username":"Synthetic"},
+			{"id":"31","username":"Luna"},
+			{"id":"32","username":"Sol"}
+		]);
+		payload["private_channels"] = json!([
+			{"id":"40","type":1,"recipients":[
+				{"id":"9","username":"Synthetic"},{"id":"31","username":"Luna"}
+			]},
+			{"id":"41","type":3,"owner_id":"9","recipient_ids":["31","9","32"]},
+			{"id":"42","type":3,"name":"Friends","recipient_ids":["9","31"]},
+			{"id":"43","type":1,"recipient_ids":["9"]}
+		]);
+		let bytes = serde_json::to_vec(&payload).unwrap();
+		let (mut ready, _) = decode(&bytes).unwrap().navigation().unwrap();
+		assert_eq!(ready.private_channels[0].recipients.len(), 1);
+		assert_eq!(ready.private_channels[1].recipient_ids, [Id(31), Id(32)]);
+		let (_, channels) = ready.navigation().unwrap();
+		let dm = |id| channels.iter().find(|c| c.id == Id(id)).unwrap();
+		assert_eq!(dm(40).name, "Luna");
+		assert_eq!(dm(40).recipients[0].id, Id(31));
+		assert_eq!(dm(41).name, "Luna, Sol");
+		assert_eq!(dm(41).owner, Some(Id(9)));
+		assert_eq!(dm(42).name, "Friends");
+		assert!(dm(43).recipients.is_empty());
 	}
 
 	#[test]

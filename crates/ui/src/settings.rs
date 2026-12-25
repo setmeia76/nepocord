@@ -582,7 +582,10 @@ impl MessagingUi {
 										commands,
 									),
 									Page::Appearance => self.appearance_settings(ui, state.demo),
-									Page::Chat => self.chat_settings(ui, state.demo),
+									Page::Chat => {
+										self.personal_controls(ui, state);
+										self.chat_settings(ui, state.demo);
+									}
 									Page::MessagingPermissions => {
 										self.messaging_permissions_settings(ui, state, commands)
 									}

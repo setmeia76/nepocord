@@ -1658,6 +1658,7 @@ join-server-show-join-enter-an-invite-below-to-join-an-existing-server = Níže 
 # Context: show_join
 join-server-show-join-join-a-server = Připojte se k serveru
 # Context: body
+join-server-status-discord-10008 = Připojení přes Discord se nezdařilo (10008). Zkontroluj svůj účet v oficiální aplikaci.
 join-server-status-invite-accepted = Pozvánka přijata. Čekání na přístup k serveru.
 # Context: body
 join-server-status-offline-preview = Offline náhled — připojení k serverům je zakázáno.

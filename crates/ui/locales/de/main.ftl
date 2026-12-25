@@ -1648,6 +1648,7 @@ join-server-show-join-enter-an-invite-below-to-join-an-existing-server = Gib unt
 # Context: show_join
 join-server-show-join-join-a-server = Server beitreten
 # Context: body
+join-server-status-discord-10008 = Der Beitritt auf Discord ist fehlgeschlagen (10008). Prüfe dein Konto in der offiziellen App.
 join-server-status-invite-accepted = Einladung angenommen. Warten auf Serverzugriff.
 # Context: body
 join-server-status-offline-preview = Offline-Vorschau – Das Beitreten zu Servern ist deaktiviert.

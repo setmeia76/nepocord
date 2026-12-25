@@ -7,6 +7,8 @@ mod audio;
 mod badges;
 mod battery;
 mod forwarding;
+mod personal;
+mod personal_card;
 mod role_names;
 pub use audio::{AudioCommand, AudioOrigin, AudioState, AudioUi};
 mod video;
@@ -363,6 +365,14 @@ pub struct OwnerPreview {
 	pub game: Option<String>,
 }
 
+pub struct ImageShareRequest {
+	pub generation: u64,
+	pub channel: Id,
+	pub assets: Vec<model::ImageShare>,
+	pub draft: String,
+	pub personal: Option<client_core::personal::MediaOptions>,
+}
+
 #[derive(Default)]
 pub struct MessagingUi {
 	pub owner_preview: OwnerPreview,
@@ -391,7 +401,7 @@ pub struct MessagingUi {
 	/// Device preference: request a conversation's page while the pointer rests on it.
 	pub preload_on_hover: bool,
 	preload: preload::Preload,
-	pub image_share_requested: Option<(u64, Id, Vec<model::ImageShare>, String)>,
+	pub image_share_requested: Option<ImageShareRequest>,
 	pub interaction_file_request: Option<String>,
 	pub slash_file_request: Option<String>,
 	pub slash_file_removal: Option<String>,
@@ -4093,6 +4103,37 @@ impl MessagingUi {
 			return;
 		}
 		let draft = state.drafts.get(&channel).map_or("", String::as_str);
+		if self.personal_media(state)
+			&& self.selected_files().is_empty()
+			&& let Some((assets, caption)) = client_core::personal::artwork(draft)
+			&& (caption.is_empty() || self.studio.personal_captions)
+		{
+			if !assets
+				.iter()
+				.all(|a| state.personal_artwork_allowed(channel, *a))
+			{
+				state.status = "Confira a origem e as permissões dos emojis e figurinhas.";
+				return;
+			}
+			if state.can_attach(channel) {
+				let Some(caption) = self.prepare_media_caption(&caption, state.content_limit())
+				else {
+					return;
+				};
+				self.image_share_requested = Some(ImageShareRequest {
+					generation: state.generation,
+					channel,
+					assets,
+					draft: draft.to_owned(),
+					personal: Some(client_core::personal::MediaOptions {
+						edge: self.studio.personal_size,
+						caption,
+						reply: state.reply,
+					}),
+				});
+				return;
+			}
+		}
 		if self.selected_files().is_empty()
 			&& let Some(assets) = model::ImageShare::markdown_only(draft)
 		{
@@ -4112,8 +4153,13 @@ impl MessagingUi {
 					"Attaching images is unavailable here; add text to send a named link.";
 				return;
 			}
-			self.image_share_requested =
-				Some((state.generation, channel, assets, draft.to_owned()));
+			self.image_share_requested = Some(ImageShareRequest {
+				generation: state.generation,
+				channel,
+				assets,
+				draft: draft.to_owned(),
+				personal: None,
+			});
 			return;
 		}
 		let clean_links = self.interface_tweak_on(extensions::InterfaceTweak::CleanOutgoingLinks);
@@ -4860,7 +4906,9 @@ impl MessagingUi {
 			.and_then(|s| s.cursor.char_range())
 			.filter(|r| r.is_empty())
 			.map(|r| r.primary.index.0);
-		self.mention_menu.hide_nitro_emojis = self.hide_nitro_emojis;
+		self.mention_menu.personal_media = self.personal_media(state);
+		self.mention_menu.hide_nitro_emojis =
+			self.hide_nitro_emojis && !self.mention_menu.personal_media;
 		self.mention_menu.editing = editing_here;
 		if std::mem::take(&mut self.mention_menu.retry_games) {
 			state.game_mentions.status = client_core::game_mentions::Status::Idle;
@@ -5109,7 +5157,8 @@ impl MessagingUi {
                         }
                         let pick = ui
                             .add_enabled_ui(!application_command && !self.ime_active && !ime_this_frame, |ui| {
-                                self.emoji_picker.hide_nitro_emojis = self.hide_nitro_emojis;
+                                self.emoji_picker.personal_media = self.personal_media(state);
+                                self.emoji_picker.hide_nitro_emojis = self.hide_nitro_emojis && !self.emoji_picker.personal_media;
                                 self.emoji_picker.preload = self.preload_on_hover;
                                 self.emoji_picker
                                     .show(ui, state, channel, &mut self.avatars, commands)
@@ -5866,6 +5915,7 @@ impl MessagingUi {
 		#[cfg(feature = "demo")]
 		let cached = cached.filter(|_| !self.avatars.hold_demo_images);
 		self.dm_profile.calls_blocked = self.calls_unavailable(state);
+		self.dm_profile.personal_style = self.personal_style(state);
 		self.dm_profile.viewer_open = self.profile_image.is_some();
 		let mut action = None;
 		// The panel shares the conversation surface, so the card floats on the chat itself.
@@ -7857,6 +7907,7 @@ impl MessagingUi {
 			let anchor = self.profile.anchor_or_place(&ctx, user.id);
 			self.profile.ingest_opener_rect(&ctx);
 			self.profile.calls_blocked = self.calls_unavailable(state);
+			self.profile.personal_style = self.personal_style(state);
 			// The viewer and server tag popout open over the card and closing them returns here.
 			self.profile.viewer_open =
 				self.profile_image.is_some() || self.profile.guild_tag_open();
@@ -14122,7 +14173,7 @@ pub fn debug_image_sharing(state: &mut State) -> (Vec<model::ImageShare>, String
 	state.drafts.insert(channel, sticker.clone());
 	view.submit_composer(state, &ctx, &mut commands);
 	assert!(commands.is_empty());
-	assert_eq!(view.image_share_requested.take().unwrap().2.len(), 1);
+	assert_eq!(view.image_share_requested.take().unwrap().assets.len(), 1);
 	let dm = Id(22);
 	state.selected = Some(dm);
 	for (draft, expected) in [
@@ -14162,7 +14213,10 @@ pub fn debug_image_sharing(state: &mut State) -> (Vec<model::ImageShare>, String
 	state.drafts.insert(dm, animated.markdown("Dance").unwrap());
 	view.submit_composer(state, &ctx, &mut commands);
 	assert!(commands.is_empty());
-	assert_eq!(view.image_share_requested.take().unwrap().2, [animated]);
+	assert_eq!(
+		view.image_share_requested.take().unwrap().assets,
+		[animated]
+	);
 	state.drafts.remove(&dm);
 	state.selected = Some(channel);
 	view.preview_attachment(
@@ -14198,7 +14252,13 @@ pub fn debug_image_sharing(state: &mut State) -> (Vec<model::ImageShare>, String
 	view.submit_composer(state, &ctx, &mut commands);
 	view.submit_composer(state, &ctx, &mut commands);
 	assert!(commands.is_empty() && state.pending.is_empty());
-	let (generation, queued_channel, assets, draft) = view.image_share_requested.take().unwrap();
+	let ImageShareRequest {
+		generation,
+		channel: queued_channel,
+		assets,
+		draft,
+		..
+	} = view.image_share_requested.take().unwrap();
 	assert_eq!((generation, queued_channel), (state.generation, channel));
 	assert_eq!(assets.len(), 2);
 	assert_eq!(

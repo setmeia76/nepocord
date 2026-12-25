@@ -135,9 +135,13 @@ pub(super) fn admit_call(channel: &Channel, guilds: &BTreeSet<Id>, calls: &mut C
 
 pub(super) fn create(
 	bytes: &[u8],
+	account: Option<Id>,
 	inbox: &mut Inbox,
 ) -> Result<(Event, Option<Id>, Option<Id>), Failure> {
-	let channel: ChannelDto = decode(bytes).map_err(|_| Failure::Protocol)?;
+	let mut channel: ChannelDto = decode(bytes).map_err(|_| Failure::Protocol)?;
+	if let Some(account) = account {
+		channel.exclude_local_recipient(account);
+	}
 	if !inbox.observe(&channel) {
 		return Ok((created(channel), None, None));
 	}
@@ -251,11 +255,28 @@ mod tests {
 	}
 
 	#[test]
+	fn created_direct_message_counts_only_the_peer_for_call_admission() {
+		let bytes = br#"{"id":"8","type":1,"recipients":[
+			{"id":"1","username":"Me"},{"id":"2","username":"Peer"}
+		]}"#;
+		let (event, _, _) = create(bytes, Some(Id(1)), &mut Inbox::default()).unwrap();
+		let Event::ChannelCreated(channel) = event else {
+			panic!("expected a direct message");
+		};
+		assert_eq!(channel.name, "Peer");
+		assert_eq!(channel.recipients.len(), 1);
+		assert_eq!(channel.recipients[0].id, Id(2));
+		let mut calls = Calls::default();
+		admit_call(&channel, &BTreeSet::new(), &mut calls);
+		assert_eq!(calls.allowed.get(&Id(8)), Some(&None));
+	}
+
+	#[test]
 	fn obfuscation_revokes_and_restoration_preserves_partial_updates() {
 		let hidden =
 			br#"{"id":"3","guild_id":"1","type":0,"flags":131072,"name":"not-a-placeholder"}"#;
 		assert!(matches!(
-			create(hidden, &mut Inbox::default()).unwrap(),
+			create(hidden, None, &mut Inbox::default()).unwrap(),
 			(Event::Unavailable(Id(3)), None, None)
 		));
 		let update = super::update(hidden, &mut Inbox::default()).unwrap();
@@ -264,6 +285,7 @@ mod tests {
 		assert!(matches!(
 			create(
 				br#"{"id":"3","guild_id":"1","type":0,"name":"___hidden___"}"#,
+				None,
 				&mut Inbox::default()
 			)
 			.unwrap(),

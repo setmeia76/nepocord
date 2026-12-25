@@ -1649,6 +1649,7 @@ join-server-show-join-enter-an-invite-below-to-join-an-existing-server = Mevcut 
 # Context: show_join
 join-server-show-join-join-a-server = Bir Sunucuya Katılın
 # Context: body
+join-server-status-discord-10008 = Discord katılma işlemini tamamlayamadı (10008). Resmî uygulamada hesabını kontrol et.
 join-server-status-invite-accepted = Davet kabul edildi. Sunucu erişimi bekleniyor.
 # Context: body
 join-server-status-offline-preview = Çevrimdışı önizleme — sunuculara katılma devre dışı bırakıldı.

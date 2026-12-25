@@ -212,7 +212,7 @@ pub fn show(
 				})
 			} else {
 				join_error.map(|error| Status {
-					text: error.label().to_owned(),
+					text: crate::i18n::translate_if_key(error.label()),
 					color: colors.danger,
 				})
 			};

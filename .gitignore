@@ -8,3 +8,7 @@
 node_modules/
 __pycache__/
 /dist-installer/
+
+# Private local activation and updater
+/adm-v1.key
+/Nepocord-ADM-Atualizar.exe

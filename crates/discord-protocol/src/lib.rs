@@ -292,6 +292,15 @@ impl ChannelDto {
 		})
 	}
 
+	/// A DM can list every participant, even the signed-in account. Normalize
+	/// before deriving the channel title, admitting calls or tracking presence.
+	pub fn exclude_local_recipient(&mut self, account: Id) {
+		if self.guild_id.is_none() && matches!(self.kind, 1 | 3) {
+			self.recipients.retain(|recipient| recipient.id != account);
+			self.recipient_ids.retain(|id| *id != account);
+		}
+	}
+
 	pub fn pending_message_request(&self) -> bool {
 		self.guild_id.is_none() && self.kind == 1 && self.is_message_request && !self.spam_folder()
 	}

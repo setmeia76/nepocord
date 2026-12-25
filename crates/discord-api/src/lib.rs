@@ -1115,6 +1115,17 @@ impl DiscordApi {
 				{
 					return Ok(br#"{"note":""}"#.to_vec());
 				}
+				// A failed invite acceptance can report "Unknown Message" even for a
+				// valid invite. Do not infer that the link expired or log the user out.
+				if error.code == Some(10008)
+					&& status.is_client_error()
+					&& method == Method::POST
+					&& path
+						.strip_prefix("/invites/")
+						.is_some_and(client_core::invites::valid_code)
+				{
+					return Err(Failure::ProtocolAt("join-server-status-discord-10008"));
+				}
 				if error.code == Some(160004) {
 					return Err(Failure::ProtocolAt(
 						client_core::channel_actions::THREAD_ALREADY_OPENED,
@@ -3126,6 +3137,51 @@ mod tests {
 		});
 		assert_eq!(state.guild_creation.result, Some(Ok(model::Id(42))));
 		assert!(state.guild(model::Id(42)).is_none());
+		server.await.unwrap();
+	}
+	#[tokio::test]
+	async fn unknown_message_on_invite_acceptance_is_scoped_to_that_write() {
+		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let mut api = DiscordApi::new(Arc::new(
+			SessionSecret::from_owner_input("SYNTHETIC_INVITE_OWNER_TOKEN".into()).unwrap(),
+		))
+		.unwrap();
+		api.base = format!("http://{}", listener.local_addr().unwrap());
+		let server = tokio::spawn(async move {
+			for _ in 0..3 {
+				let (mut socket, _) = listener.accept().await.unwrap();
+				let mut buffer = [0; 4096];
+				assert!(socket.read(&mut buffer).await.unwrap() > 0);
+				let body = r#"{"code":10008,"message":"Unknown Message"}"#;
+				socket
+					.write_all(
+						format!(
+							"HTTP/1.1 404 Not Found\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+							body.len()
+						)
+						.as_bytes(),
+					)
+					.await
+					.unwrap();
+			}
+		});
+		assert!(matches!(
+			api.join_invite("synthetic", 1, None).await,
+			Event::JoinInvite {
+				result: Err(Failure::ProtocolAt("join-server-status-discord-10008")),
+				..
+			}
+		));
+		for (method, path) in [
+			(Method::GET, "/invites/synthetic"),
+			(Method::POST, "/channels/1/messages"),
+		] {
+			assert_eq!(
+				api.request(method, path, None).await,
+				Err(Failure::Protocol)
+			);
+		}
+		assert!(!api.stopped());
 		server.await.unwrap();
 	}
 	#[tokio::test]

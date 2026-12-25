@@ -67,6 +67,11 @@ pub struct Preferences {
 	pub battery_indicator: bool,
 	/// Local game overlay. Independent of sharing game activity with Discord.
 	pub game_overlay: bool,
+	/// These preferences only apply to the authenticated account with a local activation.
+	pub personal_media: bool,
+	pub personal_style: u8,
+	pub personal_size: u8,
+	pub personal_captions: bool,
 	pub overlay_corner: OverlayCorner,
 	pub overlay_speakers_only: bool,
 	pub overlay_opacity: u8,
@@ -89,6 +94,10 @@ impl Default for Preferences {
 			local_apps: true,
 			battery_indicator: true,
 			game_overlay: false,
+			personal_media: true,
+			personal_style: 1,
+			personal_size: 128,
+			personal_captions: true,
 			overlay_corner: OverlayCorner::default(),
 			overlay_speakers_only: false,
 			overlay_opacity: 90,
@@ -107,7 +116,9 @@ impl Default for Preferences {
 }
 impl Preferences {
 	pub fn valid(self) -> bool {
-		OVERLAY_OPACITY.contains(&self.overlay_opacity)
+		self.personal_style <= 3
+			&& matches!(self.personal_size, 48 | 80 | 128)
+			&& OVERLAY_OPACITY.contains(&self.overlay_opacity)
 			&& (1..=15).contains(&self.stop_seconds)
 			&& self.intensity <= 100
 			&& (4..=60).contains(&self.period)

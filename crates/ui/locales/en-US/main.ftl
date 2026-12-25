@@ -1697,6 +1697,7 @@ join-server-show-join-enter-an-invite-below-to-join-an-existing-server = Enter a
 # Context: show_join
 join-server-show-join-join-a-server = Join a Server
 # Context: body
+join-server-status-discord-10008 = Discord could not complete the join (10008). Check your account in the official app.
 join-server-status-invite-accepted = Invite accepted. Waiting for server access.
 # Context: body
 join-server-status-offline-preview = Offline preview — joining servers is disabled.
