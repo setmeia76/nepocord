@@ -3,7 +3,7 @@
 use client_core::voice_overlay::Roster;
 use model::{
 	registered_games::{RegisteredGame, RunningGame, normalize},
-	studio::OverlayCorner,
+	studio::{OverlayCorner, Quality},
 };
 use std::{sync::Arc, thread, time::Duration};
 use tokio::sync::watch;
@@ -15,6 +15,8 @@ struct Snapshot {
 	roster: Roster,
 	corner: OverlayCorner,
 	opacity: u8,
+	scale: u16,
+	quality: Quality,
 	games: Arc<[RegisteredGame]>,
 	running: Option<RunningGame>,
 }
@@ -116,6 +118,7 @@ impl Overlay {
 		}
 	}
 
+	#[allow(clippy::too_many_arguments)]
 	pub fn update(
 		&mut self,
 		roster: Roster,
@@ -123,6 +126,8 @@ impl Overlay {
 		opacity: u8,
 		games: &[RegisteredGame],
 		running: Option<&RunningGame>,
+		scale: u16,
+		quality: Quality,
 	) {
 		if self.worker.as_ref().is_some_and(|w| w.send.is_closed()) {
 			self.stop();
@@ -152,6 +157,8 @@ impl Overlay {
 				&& previous.roster == roster
 				&& previous.corner == corner
 				&& previous.opacity == opacity
+				&& previous.scale == scale
+				&& previous.quality == quality
 				&& previous.running.as_ref() == running
 			{
 				return false;
@@ -162,6 +169,8 @@ impl Overlay {
 			previous.roster = roster;
 			previous.corner = corner;
 			previous.opacity = opacity;
+			previous.scale = scale;
+			previous.quality = quality;
 			if previous.running.as_ref() != running {
 				previous.running = running.cloned();
 			}

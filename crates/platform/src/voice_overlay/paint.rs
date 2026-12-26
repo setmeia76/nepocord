@@ -1,6 +1,6 @@
 //! Tiny, premultiplied BGRA sprites for the layered window. All geometry is
 //! expressed in logical pixels relative to the centre of a single avatar.
-use model::studio::SpeechEffect;
+use model::studio::{Quality, SpeechEffect, SpeechStyle};
 use std::f32::consts::{PI, TAU};
 
 pub(super) const STEP: i32 = 30;
@@ -104,6 +104,16 @@ pub(super) fn photo(bytes: Option<&[u8]>) -> Option<&[u8]> {
 	bytes.filter(|bytes| bytes.len() == SIDE * SIDE * 4)
 }
 
+fn ring_color(effect: SpeechEffect) -> u32 {
+	match effect {
+		SpeechEffect::Off => 0x6bf5b4,
+		SpeechEffect::Fire => 0xff8137,
+		SpeechEffect::Electric => 0x70bcff,
+		SpeechEffect::Orbit => 0xab80ff,
+		SpeechEffect::Hearts => 0xff6fa8,
+	}
+}
+
 type Point = (f32, f32);
 fn polar(angle: f32, radius: f32) -> Point {
 	let (sin, cos) = angle.sin_cos();
@@ -131,13 +141,8 @@ impl<'a> Tile<'a> {
 		let photo = photo(row.avatar.as_deref());
 		let swatches = [0xa2a9fe, 0x8fdbef, 0xf6b4d0, 0x7cdbbd, 0xffbf86];
 		let accent = swatches[(row.user.0 as usize) % swatches.len()];
-		let ring = match row.effect {
-			SpeechEffect::Off => 0x6bf5b4,
-			SpeechEffect::Fire => 0xffab46,
-			SpeechEffect::Electric => 0x7eeaff,
-			SpeechEffect::Orbit => 0xc5acff,
-			SpeechEffect::Hearts => 0xff8ebc,
-		};
+		let ring = ring_color(row.effect);
+		let pixel_ring = row.style == SpeechStyle::Pixel && row.effect != SpeechEffect::Off;
 		let center = self.side as f32 * 0.5;
 		for y in 0..self.side {
 			for x in 0..self.side {
@@ -148,7 +153,16 @@ impl<'a> Tile<'a> {
 				let fill = |r: f32| (r * self.scale + 0.5 - d).clamp(0.0, 1.0);
 				let mut pixel = over(0, EDGE, 0.82 * fill(if row.speaking { 12.0 } else { 10.8 }));
 				if row.speaking {
-					pixel = over(pixel, ring, fill(11.35));
+					let rim = if pixel_ring {
+						// Align the ring to the same grid as the effect. The
+						// photograph itself always retains a smooth edge.
+						let cell = |n: usize| ((2 * n + 1) * 21 / (2 * self.side)) as i32 - 10;
+						let (u, v) = (cell(x), cell(y));
+						if u * u + v * v <= 72 { 1.0 } else { 0.0 }
+					} else {
+						fill(11.35)
+					};
+					pixel = over(pixel, ring, rim);
 				}
 				let cover = fill(PHOTO);
 				if cover > 0.0 {
@@ -223,7 +237,119 @@ impl<'a> Tile<'a> {
 		self.stroke((5.0, 11.0), (11.0, 5.0), 1.0, white, 1.0);
 	}
 
-	pub(super) fn animate(&mut self, effect: SpeechEffect, time: f32) {
+	// Overlay effects never resample the photograph or text. Rasterize pixel
+	// sprites on a fixed 21×21 grid, rounding the cell edges at native DPI.
+	// Even at the smallest zoom every cell is at least one physical pixel.
+	fn cell(&mut self, x: i32, y: i32, color: u32) {
+		if !(-10..=10).contains(&x) || !(-10..=10).contains(&y) {
+			return;
+		}
+		let side = self.side;
+		let edge = |n: i32| ((n + 10) as usize * side + 10) / 21;
+		for sy in edge(y)..edge(y + 1) {
+			let start = sy * self.width;
+			self.pixels[start + edge(x)..start + edge(x + 1)].fill(0xff000000 | color);
+		}
+	}
+
+	fn pixel_fx(&mut self, effect: SpeechEffect, time: f32) {
+		// Match the call preview's six-row sprites. A 21-cell canvas fits
+		// even a 75% zoom tile, leaving the eyes and mouth unobstructed.
+		let (sprite, count, highlight) = match effect {
+			SpeechEffect::Off => return,
+			SpeechEffect::Fire => (
+				[0b00100, 0b00110, 0b10110, 0b11111, 0b11111, 0b01110],
+				5,
+				0xffec76,
+			),
+			SpeechEffect::Electric => (
+				[0b00111, 0b01110, 0b11111, 0b00110, 0b01100, 0b01000],
+				3,
+				0xdefdff,
+			),
+			SpeechEffect::Hearts => (
+				[0b01010, 0b11111, 0b11111, 0b01110, 0b00100, 0],
+				3,
+				0xffddf1,
+			),
+			SpeechEffect::Orbit => (
+				[0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0],
+				3,
+				0xffffff,
+			),
+		};
+		let tint = ring_color(effect);
+		let frame = (time * 9.) as i32;
+		for n in 0..count {
+			let angle = if effect == SpeechEffect::Fire {
+				TAU * (0.57 + n as f32 * 0.09)
+			} else {
+				n as f32 * TAU / count as f32
+					+ frame as f32
+						* if effect == SpeechEffect::Electric {
+							0.11
+						} else {
+							0.16
+						}
+			};
+			let distance = if effect == SpeechEffect::Fire {
+				7.0 + ((frame + n * 2) % 3) as f32
+			} else {
+				8.3
+			};
+			let (x, y) = polar(angle, distance);
+			let x0 = x.round() as i32 - 2;
+			let y0 = y.round() as i32 - 2;
+			for (dy, mask) in sprite.into_iter().enumerate() {
+				for dx in 0..5 {
+					if mask & (16 >> dx) == 0 {
+						continue;
+					}
+					let lit = match effect {
+						SpeechEffect::Fire => dy >= 4 && (1..=3).contains(&dx),
+						SpeechEffect::Electric => dx == 2 || dy == 2,
+						SpeechEffect::Hearts => dx == 1 && dy == 1,
+						_ => dx == 2 && dy == 2,
+					};
+					self.cell(x0 + dx, y0 + dy as i32, if lit { highlight } else { tint });
+				}
+			}
+		}
+	}
+
+	fn minimal_fx(&mut self, effect: SpeechEffect, time: f32) {
+		let color = ring_color(effect);
+		for start in [time * 1.45, time * 1.45 + PI] {
+			let mut prev = polar(start, 13.1);
+			for n in 1..=9 {
+				let p = polar(start + n as f32 * 0.105, 13.1);
+				self.stroke(prev, p, 1.1, color, 0.9);
+				prev = p;
+			}
+		}
+	}
+
+	pub(super) fn animate(
+		&mut self,
+		effect: SpeechEffect,
+		style: SpeechStyle,
+		time: f32,
+		quality: Quality,
+	) {
+		if effect == SpeechEffect::Off {
+			return;
+		}
+		match style {
+			SpeechStyle::Pixel => self.pixel_fx(effect, time),
+			SpeechStyle::Minimal => self.minimal_fx(effect, time),
+			SpeechStyle::Hd => self.hd_fx(effect, time, quality),
+		}
+	}
+
+	fn hd_fx(&mut self, effect: SpeechEffect, time: f32, quality: Quality) {
+		let glow = quality != Quality::Economy;
+		let sparks = quality == Quality::Ultra;
+
 		match effect {
 			SpeechEffect::Off => {}
 			SpeechEffect::Fire => {
@@ -231,10 +357,23 @@ impl<'a> Tile<'a> {
 				for k in 0..11 {
 					let angle = PI + (k as f32 + 0.5) * PI / 11.0;
 					let t = time * 7.0 + k as f32 * 2.32;
-					let h = 1.9 + 1.4 * t.sin();
+					let h = 1.8 + 1.2 * t.sin();
 					let base = polar(angle, 10.9);
 					let mid = polar(angle + 0.05 * t.cos(), 11.4 + h * 0.45);
 					let tip = polar(angle - 0.07 * (t * 1.2).sin(), 11.5 + h);
+					if glow {
+						self.stroke(base, mid, 4.7, 0xff5119, 0.18);
+						self.stroke(mid, tip, 2.9, 0xff8531, 0.22);
+					}
+					if sparks {
+						let u = (time * 1.7 + k as f32 * 0.67).fract();
+						self.dot(
+							polar(angle + 0.14 * u, 12.1 + 2.6 * u),
+							1. - u * 0.5,
+							0xffe289,
+							1. - u,
+						);
+					}
 					self.stroke(base, mid, 3.0, 0xff4b20, 0.74);
 					self.stroke(mid, tip, 1.4, 0xff7724, 0.92);
 					self.stroke(base, mid, 1.25, 0xffeb87, 1.0);
@@ -252,7 +391,13 @@ impl<'a> Tile<'a> {
 							13.7 + 0.7 * jitter
 						};
 						let point = polar(start + 0.25 * k as f32 + jitter * 0.075, r);
+						if glow {
+							self.stroke(last, point, 4., 0x4a69ff, 0.22);
+						}
 						self.stroke(last, point, 2.6, 0x387aff, 0.52);
+						if sparks && k % 2 != 0 {
+							self.dot(point, 1.85, 0xdafcff, (0.6 + 0.4 * jitter).clamp(0., 1.));
+						}
 						self.stroke(last, point, 1.0, 0xb2fcff, 1.0);
 						last = point;
 					}
@@ -267,6 +412,13 @@ impl<'a> Tile<'a> {
 						self.dot(pos, 1.0 + alpha, tint, alpha);
 					}
 					let point = polar(angle, 12.9);
+					if glow {
+						self.dot(point, 5.8, tint, 0.25);
+					}
+					if sparks {
+						let point = polar(angle - 0.55, 12.9 + 1.3 * (time * 5.).cos());
+						self.dot(point, 1.25, 0xffefdd, 0.91);
+					}
 					self.dot(point, 4.0, tint, 0.7);
 					self.dot(point, 2.15, 0xffffff, 1.0);
 				}
@@ -278,6 +430,12 @@ impl<'a> Tile<'a> {
 					let (x, y) = polar(angle, 12.45);
 					let x = if i % 2 == 0 { x } else { -x };
 					let alpha = (phase * PI).sin();
+					if glow {
+						self.dot((x, y), 5.5, 0xff498b, alpha * 0.24);
+					}
+					if sparks {
+						self.dot((x, y + 2.7), 0.94, 0xffadc5, alpha);
+					}
 					for sign in [-1.0, 1.0] {
 						self.stroke(
 							(x + sign * 1.17, y - 0.9),

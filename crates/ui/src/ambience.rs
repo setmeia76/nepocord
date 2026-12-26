@@ -2,7 +2,7 @@
 mod pulse;
 mod scenes;
 use egui::{Color32, Context, Mesh, Rect, Stroke, pos2, vec2};
-use model::studio::{Motion, Preferences};
+use model::studio::{Motion, Preferences, Spectrum};
 pub use pulse::album_palette;
 use std::cell::Cell;
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -20,6 +20,7 @@ struct Frame {
 	dial: f32,
 	economy: bool,
 	pulse: pulse::Response,
+	layers: pulse::Layers,
 }
 thread_local! {static CURRENT:Cell<Frame> = Cell::new(Frame::default());}
 pub(super) fn enabled() -> bool {
@@ -106,9 +107,13 @@ impl Frame {
 			}
 		}
 		if self.mode == Motion::Pulse {
+			self.layers = pulse::Layers::from(p);
 			let media = MEDIA.get();
-			if media.motion == Motion::Pulse {
-				self.pulse.tick(media.colors, media.level, dt as f32);
+			if media.motion == Motion::Pulse && visible {
+				self.pulse
+					.tick(media.colors, media.level, media.spectrum, dt as f32);
+			} else {
+				self.pulse.reset_audio();
 			}
 		}
 		self.playing += dt;
@@ -123,7 +128,10 @@ pub fn animate(ctx: &Context, p: Preferences) {
 			d.remove::<bool>(preview_key());
 		});
 	}
-	if p.motion == Motion::Off || p.intensity == 0 {
+	if p.motion == Motion::Off
+		|| p.intensity == 0
+		|| (p.motion == Motion::Pulse && !p.pulse_enabled())
+	{
 		CURRENT.set(Frame::default());
 		return;
 	}
@@ -147,7 +155,9 @@ pub fn animate(ctx: &Context, p: Preferences) {
 		ctx.request_repaint_after(std::time::Duration::from_secs_f64((end - time).max(0.001)));
 	} else if visible && !p.motion.is_clip() {
 		ctx.request_repaint_after(std::time::Duration::from_millis(
-			if p.economy && p.motion == Motion::Dio {
+			if p.motion == Motion::Pulse {
+				f.layers.interval(&f.pulse)
+			} else if p.economy && p.motion == Motion::Dio {
 				200
 			} else if p.economy {
 				100
@@ -349,6 +359,7 @@ struct Media {
 	texture: Option<(egui::TextureId, egui::Vec2)>,
 	level: f32,
 	colors: Option<[Color32; 2]>,
+	spectrum: Option<Spectrum>,
 }
 thread_local! {static MEDIA: Cell<Media> = Cell::new(Media::default());}
 
@@ -358,6 +369,7 @@ pub fn set_backdrop_media(motion: Motion, texture: Option<&egui::TextureHandle>,
 		texture: texture.map(|t| (t.id(), t.resolution_vec2())),
 		level: level.clamp(0., 1.),
 		colors: None,
+		spectrum: None,
 	});
 }
 
@@ -365,13 +377,21 @@ pub fn set_music_backdrop(
 	texture: Option<&egui::TextureHandle>,
 	level: f32,
 	colors: Option<[Color32; 2]>,
+	spectrum: Option<Spectrum>,
 ) {
 	MEDIA.set(Media {
 		motion: Motion::Pulse,
 		texture: texture.map(|t| (t.id(), t.resolution_vec2())),
 		level: level.clamp(0., 1.),
 		colors: colors.filter(|_| texture.is_some()),
+		spectrum,
 	});
+}
+
+/// True for live frequency measurements, including a legitimately silent output.
+pub fn music_spectrum_active() -> bool {
+	let media = MEDIA.get();
+	media.motion == Motion::Pulse && media.spectrum.is_some()
 }
 
 fn background_painter(ctx: &Context, rect: Rect) -> egui::Painter {
@@ -513,6 +533,35 @@ mod tests {
 		f.tick(p, 20., false, false, || panic!());
 		f.tick(p, 100., true, false, || panic!());
 	}
+	#[test]
+	fn hidden_layers_disable_pulse_and_the_live_meter_follows_its_source() {
+		let ctx = Context::default();
+		let mut prefs = Preferences {
+			motion: Motion::Pulse,
+			pulse_background: false,
+			pulse_ripples: false,
+			pulse_cover: false,
+			pulse_equalizer: false,
+			pulse_particles: false,
+			pulse_waves: false,
+			..Default::default()
+		};
+		let out = ctx.run_ui(Default::default(), |_| {
+			set_music_backdrop(None, 0., None, Some(Spectrum::default()));
+			assert!(music_spectrum_active());
+			animate(&ctx, prefs);
+			assert!(!enabled());
+			prefs.pulse_waves = true;
+			animate(&ctx, prefs);
+			assert!(enabled());
+			set_music_backdrop(None, 0.7, None, None);
+			assert!(!music_spectrum_active());
+			set_backdrop_media(Motion::Off, None, 0.);
+			animate(&ctx, Preferences::default());
+		});
+		out.drop_without_applying_deltas();
+	}
+
 	#[test]
 	fn media_is_scoped_to_the_current_theme() {
 		let ctx = Context::default();

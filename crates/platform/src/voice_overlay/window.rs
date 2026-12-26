@@ -2,7 +2,7 @@
 //! position and image path are queried; nothing is installed into the game.
 #![allow(unsafe_code)]
 use super::{OverlayCorner, POLL, Snapshot, detected};
-use model::studio::SpeechEffect;
+use model::studio::{OVERLAY_SCALE, Quality, SpeechEffect, SpeechStyle};
 use std::{
 	thread,
 	time::{Duration, Instant},
@@ -20,7 +20,13 @@ use windows::{
 #[path = "paint.rs"]
 mod paint;
 use paint::{STEP, Tile};
-const FRAME: Duration = Duration::from_millis(72);
+fn frame_time(quality: Quality) -> Duration {
+	Duration::from_millis(match quality {
+		Quality::Economy => 100,
+		Quality::Balanced => 66,
+		Quality::Ultra => 40,
+	})
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Layout {
@@ -39,13 +45,15 @@ fn scaled(n: i32, dpi: i32) -> i32 {
 fn layout(
 	rect: RECT,
 	dpi: i32,
+	scale: u16,
 	corner: OverlayCorner,
 	rows: usize,
 	total: usize,
 ) -> Option<Layout> {
 	let dpi = dpi.clamp(96, 240);
-	let px = |n| scaled(n, dpi);
-	let inset = px(8);
+	// Keep the margin stable when zooming. Text, silhouettes and strokes all
+	// share the same effective DPI so GDI rasterizes the font at native size.
+	let inset = scaled(8, dpi);
 	let (w, h) = (
 		rect.right
 			.saturating_sub(rect.left)
@@ -54,6 +62,17 @@ fn layout(
 			.saturating_sub(rect.top)
 			.saturating_sub(2 * inset),
 	);
+	// In a small client, cap the requested zoom at the largest size that
+	// can still show one person. Hide only below the 75% readability limit.
+	let scale = scale.clamp(*OVERLAY_SCALE.start(), *OVERLAY_SCALE.end());
+	let requested = (dpi * i32::from(scale) + 50) / 100;
+	let limit = w.saturating_mul(96) / 98;
+	let fitted = requested.min(limit).min(h.saturating_mul(96) / STEP);
+	if fitted < (dpi * i32::from(*OVERLAY_SCALE.start()) + 50) / 100 {
+		return None;
+	}
+	let dpi = fitted;
+	let px = |n| scaled(n, dpi);
 	let step = px(STEP);
 	let available = (h / step).max(0) as usize;
 	if rows == 0 || w < px(98) || available == 0 {
@@ -189,6 +208,7 @@ impl Foreground {
 				layout(
 					visible,
 					GetDpiForWindow(hwnd) as i32,
+					snapshot.scale,
 					snapshot.corner,
 					snapshot.roster.rows.len(),
 					snapshot.roster.total,
@@ -266,7 +286,20 @@ pub(super) fn run(mut receive: watch::Receiver<Snapshot>) {
 			let tick = animate && now >= deadline;
 			if tick {
 				phase = start.elapsed().as_secs_f32();
-				deadline = now + FRAME;
+				let interval = frame_time(snapshot.quality);
+				let pixels_only = snapshot
+					.roster
+					.rows
+					.iter()
+					.take(place.rows)
+					.filter(|row| moving(row))
+					.all(|row| row.style == SpeechStyle::Pixel);
+				deadline = now
+					+ if pixels_only {
+						interval.max(Duration::from_millis(80))
+					} else {
+						interval
+					};
 			}
 			let dirty = changed
 				|| foreground_changed
@@ -434,7 +467,7 @@ impl Canvas {
 			biCompression: BI_RGB.0,
 			..Default::default()
 		};
-		// SAFETY: layout caps the dimensions at 425 by 600. A top-down 32bpp
+		// SAFETY: layout caps the dimensions at 850 by 1200 (200% at 240 DPI). A top-down 32bpp
 		// DIB has exactly width*height aligned pixels. No external file mapping.
 		unsafe {
 			let mut bits = std::ptr::null_mut();
@@ -465,7 +498,7 @@ impl Canvas {
 				size: (place.width, place.height, place.dpi),
 				used: place.width,
 				mask: vec![0; (place.width * scaled(STEP, place.dpi)) as usize],
-				originals: vec![0; (place.height * scaled(STEP, place.dpi)) as usize],
+				originals: vec![],
 			};
 			if dc.0.is_null() || bits.is_null() || SelectObject(dc, bitmap.into()).0.is_null() {
 				return None;
@@ -546,6 +579,16 @@ impl Canvas {
 		}
 		let stride = place.width as usize;
 		let side = step as usize;
+		// Cache a pristine tile only for the rows that will need redraws.
+		let animated = snapshot
+			.roster
+			.rows
+			.iter()
+			.take(place.rows)
+			.filter(|row| moving(row))
+			.count();
+		self.originals.resize(animated * side * side, 0);
+		let mut clean = self.originals.chunks_exact_mut(side * side);
 		// SAFETY: a DIB row has width 32-bit pixels; there are exactly
 		// place.rows * side rows. No GDI calls occur while borrowed.
 		let bits = unsafe { std::slice::from_raw_parts_mut(self.bits, self.len) };
@@ -564,10 +607,14 @@ impl Canvas {
 				row.muted || row.deafened,
 			);
 			Tile::new(pixels, stride, side).portrait(row, &self.mask);
-			if moving(row) {
-				for (y, line) in pixels.chunks_exact(stride).enumerate() {
-					let at = (i * side + y) * side;
-					self.originals[at..at + side].copy_from_slice(&line[..side]);
+			if moving(row)
+				&& let Some(original) = clean.next()
+			{
+				for (dst, line) in original
+					.chunks_exact_mut(side)
+					.zip(pixels.chunks_exact(stride))
+				{
+					dst.copy_from_slice(&line[..side]);
 				}
 			}
 		}
@@ -580,17 +627,28 @@ impl Canvas {
 		// SAFETY: same buffer and exclusive owner as draw(). Only the
 		// leading square of a speaking row is restored and repainted.
 		let bits = unsafe { std::slice::from_raw_parts_mut(self.bits, self.len) };
-		for (i, row) in snapshot.roster.rows.iter().take(place.rows).enumerate() {
-			if !moving(row) {
-				continue;
-			}
+		let active = snapshot
+			.roster
+			.rows
+			.iter()
+			.take(place.rows)
+			.enumerate()
+			.filter(|(_, row)| moving(row));
+		for ((i, row), original) in active.zip(self.originals.chunks_exact(side * side)) {
 			let start = i * side * stride;
 			let pixels = &mut bits[start..start + side * stride];
-			for (y, line) in pixels.chunks_exact_mut(stride).enumerate() {
-				let at = (i * side + y) * side;
-				line[..side].copy_from_slice(&self.originals[at..at + side]);
+			for (line, src) in pixels
+				.chunks_exact_mut(stride)
+				.zip(original.chunks_exact(side))
+			{
+				line[..side].copy_from_slice(src);
 			}
-			Tile::new(pixels, stride, side).animate(row.effect, time + i as f32 * 0.33);
+			Tile::new(pixels, stride, side).animate(
+				row.effect,
+				row.style,
+				time + i as f32 * 0.33,
+				snapshot.quality,
+			);
 		}
 	}
 }
@@ -627,16 +685,16 @@ mod tests {
 			(OverlayCorner::BottomLeft, -1912, 772),
 			(OverlayCorner::BottomRight, -178, 772),
 		] {
-			let p = layout(r, 96, corner, 2, 2).unwrap();
+			let p = layout(r, 96, 100, corner, 2, 2).unwrap();
 			assert_eq!((p.x, p.y), (x, y));
 		}
-		assert!(layout(r, 96, OverlayCorner::TopLeft, 0, 0).is_none());
+		assert!(layout(r, 96, 100, OverlayCorner::TopLeft, 0, 0).is_none());
 		let mut tiny = r;
 		tiny.bottom = -100;
-		let p = layout(tiny, 144, OverlayCorner::TopRight, 8, 13).unwrap();
+		let p = layout(tiny, 144, 100, OverlayCorner::TopRight, 8, 13).unwrap();
 		assert_eq!((p.rows, p.extra), (2, 11));
 		tiny.right = tiny.left + 100;
-		assert!(layout(tiny, 144, OverlayCorner::TopRight, 8, 13).is_none());
+		assert!(layout(tiny, 144, 100, OverlayCorner::TopRight, 8, 13).is_none());
 	}
 
 	#[test]
@@ -660,7 +718,7 @@ mod tests {
 			OverlayCorner::BottomLeft,
 			OverlayCorner::BottomRight,
 		] {
-			let p = layout(visible, 240, corner, 20, 20).unwrap();
+			let p = layout(visible, 240, 100, corner, 20, 20).unwrap();
 			assert_eq!((p.rows, p.extra), (7, 13));
 			assert!(p.x >= -1600 && p.x + p.width <= 0);
 			assert!(p.y >= -630 && p.y + p.height <= 0);
@@ -685,6 +743,7 @@ mod tests {
 			name: "Test".to_owned(),
 			avatar: Some(std::sync::Arc::from([60, 110, 210, 255].repeat(40 * 40))),
 			effect: SpeechEffect::Fire,
+			style: SpeechStyle::Hd,
 			speaking: true,
 			muted: false,
 			deafened: false,
@@ -711,7 +770,7 @@ mod tests {
 	#[test]
 	fn portraits_are_round_and_glyphs_have_no_background() {
 		let mut row = speaker();
-		for side in [30usize, 45, 75] {
+		for side in [23usize, 30, 38, 45, 75, 150] {
 			let width = side * 4;
 			let mut pixels = vec![0; side * width];
 			let mut coverage = vec![0; pixels.len()];
@@ -732,30 +791,98 @@ mod tests {
 
 	#[test]
 	fn animations_stay_in_avatar_tile_and_use_premultiplied_alpha() {
-		for effect in [
-			SpeechEffect::Fire,
-			SpeechEffect::Electric,
-			SpeechEffect::Orbit,
-			SpeechEffect::Hearts,
-		] {
-			for side in [30usize, 45, 75] {
-				let width = side + 18;
-				let render = |time| {
-					let mut pixels = vec![0; side * width];
-					Tile::new(&mut pixels, width, side).animate(effect, time);
-					for row in pixels.chunks_exact(width) {
-						assert!(row[side..].iter().all(|&p| p == 0));
-					}
-					for &p in &pixels {
-						for shift in [0u32, 8, 16] {
-							assert!(((p >> shift) & 255) <= (p >> 24));
+		for style in [SpeechStyle::Pixel, SpeechStyle::Hd, SpeechStyle::Minimal] {
+			for effect in [
+				SpeechEffect::Fire,
+				SpeechEffect::Electric,
+				SpeechEffect::Orbit,
+				SpeechEffect::Hearts,
+			] {
+				for side in [23usize, 30, 38, 45, 75, 150] {
+					let width = side + 18;
+					let render = |time| {
+						let mut pixels = vec![0; side * width];
+						Tile::new(&mut pixels, width, side).animate(
+							effect,
+							style,
+							time,
+							Quality::Ultra,
+						);
+						for row in pixels.chunks_exact(width) {
+							assert!(row[side..].iter().all(|&p| p == 0));
 						}
-					}
-					assert_eq!(pixels[side / 2 * width + side / 2], 0);
-					pixels
-				};
-				assert_ne!(render(0.0), render(0.3));
+						for &p in &pixels {
+							for shift in [0u32, 8, 16] {
+								assert!(((p >> shift) & 255) <= (p >> 24));
+							}
+						}
+						assert_eq!(pixels[side / 2 * width + side / 2], 0);
+						pixels
+					};
+					assert_ne!(render(0.0), render(0.3));
+				}
 			}
 		}
+	}
+
+	#[test]
+	fn zoom_scales_logical_size_and_respects_game_bounds() {
+		let client = RECT {
+			left: -1920,
+			top: 100,
+			right: 0,
+			bottom: 1980,
+		};
+		let corner = OverlayCorner::BottomRight;
+		for (dpi, scale, step) in [
+			(96, 0, 23),
+			(96, 75, 23),
+			(96, 100, 30),
+			(96, 125, 38),
+			(96, 200, 60),
+			(144, 125, 56),
+			(240, 200, 150),
+			(u16::MAX as i32, u16::MAX, 150),
+		] {
+			let p = layout(client, dpi, scale, corner, 8, 12).unwrap();
+			assert_eq!((p.rows, p.extra, p.height), (8, 4, step * 8));
+			assert_eq!(p.x + p.width, client.right - scaled(8, dpi.clamp(96, 240)));
+			assert_eq!(
+				p.y + p.height,
+				client.bottom - scaled(8, dpi.clamp(96, 240))
+			);
+		}
+		let tiny = RECT {
+			left: 0,
+			top: 0,
+			right: 131,
+			bottom: 55,
+		};
+		let p = layout(tiny, 96, 200, corner, 8, 8).unwrap();
+		assert_eq!((p.rows, p.extra), (1, 7));
+		assert!(p.x >= 8 && p.y >= 8);
+		assert!(p.height < 60 && p.height >= 23);
+	}
+	#[test]
+	fn style_changes_only_the_decoration() {
+		let mut row = speaker();
+		let side = 60;
+		let mut render = |style| {
+			row.style = style;
+			let mut pixels = vec![0; side * side];
+			let mut tile = Tile::new(&mut pixels, side, side);
+			tile.portrait(&row, &[]);
+			tile.animate(row.effect, style, 0.42, Quality::Economy);
+			assert_eq!(pixels[side / 2 * side + side / 2], 0xff3c6ed2);
+			pixels
+		};
+		let hd = render(SpeechStyle::Hd);
+		let pixel = render(SpeechStyle::Pixel);
+		let minimal = render(SpeechStyle::Minimal);
+		assert_ne!(hd, pixel);
+		assert_ne!(minimal, pixel);
+		assert_ne!(hd, minimal);
+		assert!(frame_time(Quality::Economy) > frame_time(Quality::Balanced));
+		assert!(frame_time(Quality::Balanced) > frame_time(Quality::Ultra));
 	}
 }

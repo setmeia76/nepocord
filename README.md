@@ -10,15 +10,11 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 *Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
-## Nepocord 0.3.6 · Versão de teste para Windows x64
+## [Nepocord 0.3.7 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.7)
 
-A 0.3.6 inclui o overlay compacto, efeitos de fala compartilháveis, seis efeitos de voz e três fundos animados. **Pulso** acompanha as cores do álbum. Para atualizar a instalação, feche o app também na bandeja e use o instalador da 0.3.6 correspondente à instalação anterior. O pacote de teste inclui seu próprio arquivo de somas SHA-256.
+**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.7/Nepocord-Rust-0.3.7-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.7/Nepocord-Rust-0.3.7-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.7/SHA256SUMS.txt)
 
-## [Versão pública 0.3.5 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.5)
-
-**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.5/Nepocord-Rust-0.3.5-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.5/Nepocord-Rust-0.3.5-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.5/SHA256SUMS.txt)
-
-**Correções da 0.3.5** — As chamadas em DMs identificam o outro participante mesmo quando o Discord inclui sua conta na lista. Tópicos silenciados respeitam o prazo e as preferências da categoria. Minimizar a janela também libera imagens ociosas. [Veja o que mudou e como testar](docs/compatibilidade-0.3.5.md).
+**Novidades da 0.3.7** — Escolha o tamanho do overlay e compartilhe efeitos Pixel Art, HD ou Minimalista. O tema Pulso agora reage a quatro faixas de frequência. A versão também inclui os seis efeitos de voz e os três cenários da versão de teste anterior.
 
 Para [ver os participantes da chamada enquanto joga](#overlay-de-voz-nos-jogos), ative o overlay nas configurações de atividade.
 
@@ -45,7 +41,7 @@ Confira [como medir o consumo](docs/validacao.md#memória-na-versão-021) no Win
 ## Instalar
 
 1. Para uma instalação nova, prefira o MSI. O EXE oferece um assistente em português. Escolha um único formato. Para mudar de formato, desinstale a versão anterior primeiro.
-2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.5/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.5-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
+2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.7/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.7-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
 3. Encerre outras instâncias do Nepocord e execute o instalador. Ele instala apenas para o usuário atual em `%LOCALAPPDATA%\Programs\Nepocord Rust Edition` e cria um atalho no menu Iniciar.
 4. Abra o Nepocord e escolha o método de login. A interface de conversa roda nativamente. Uma janela temporária do sistema pode ser necessária para login ou verificação, incluindo CAPTCHA. Mantenha o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
 
@@ -69,7 +65,22 @@ Em **Configurações → Aparência**, escolha entre dez paletas. **Nepocord** t
 
 Em **Aparência → Temas animados**, experimente **Maré Lunar**, **Céu Polar** e **Horizonte Neon**. O app desenha os três cenários sem baixar vídeos. Os antigos gradientes Aurora, Pôr do sol e Prisma foram descontinuados. Quem usava um desses gradientes começa em **Estático** e mantém as outras preferências. A paleta de cores Aurora continua disponível. As animações pausam sem foco. Alto contraste e redução de movimento suspendem os fundos animados sem apagar a escolha.
 
-**Pulso** usa duas cores da capa para mudar o fundo gradualmente a cada troca de álbum. A capa fica em um quadrado no centro da conversa, com partículas e ondas na base da janela. Ative **Atividade e jogos → Identificar Spotifast e Spotify** e inicie a reprodução no aplicativo para Windows. A capa depende dos controles de mídia do sistema. Sem imagem, aparece um disco. As ondas reagem aos picos de volume da sessão de áudio identificada. O efeito usa o volume instantâneo, sem calcular o BPM, gravar o áudio ou enviar a capa ao Discord. O navegador e sessões que o Windows não identifica podem ficar sem resposta à música.
+### Pulso 2.0
+
+Em **Atividade e jogos**, ative **Identificar Spotifast e Spotify**. Inicie a reprodução no aplicativo para Windows e escolha **Pulso** em **Aparência → Temas animados**. O fundo muda de cor a cada álbum. A capa fica em um quadrado no centro da conversa. Se o Windows não fornecer a imagem, aparece um disco.
+
+| Faixa de áudio | Efeito |
+| --- | --- |
+| Subgraves | O brilho do fundo se expande e contrai |
+| Graves | A capa pulsa e emite ondas de choque |
+| Médios | As ondas na base da tela acompanham a música |
+| Agudos | Partículas se acendem ao redor da capa |
+
+O equalizador circular combina as faixas. Você pode desligar cada camada separadamente. O ajuste de intensidade controla o conjunto. A qualidade **Econômico**, **Equilibrado** ou **Ultra** vale também para os efeitos de fala neste PC. O Pulso reduz o ritmo durante o silêncio e pausa quando a janela perde o foco.
+
+Por padrão, a análise usa apenas o áudio do Spotify ou Spotifast. A leitura por aplicativo requer suporte do Windows ao loopback por processo, disponível a partir da build 20348. Se as frequências não estiverem disponíveis, o Pulso tenta acompanhar o volume do player. O indicador nas configurações mostra qual leitura está ativa.
+
+**Usar todo o áudio do PC** é opcional e vem desligado. Ao ativá-lo, a animação reage também a jogos, vídeos e chamadas na saída padrão do Windows. A análise é local, dispensa o microfone e não salva o áudio nem envia a capa ao Discord.
 
 Os vídeos **SIGNALIS · ASCII**, **Giorno Giovanna** e **Meimei & Meowl** são loops locais sem áudio. O app reutiliza uma textura e prepara só o próximo quadro. Os vídeos rodam a até 10 quadros por segundo. O modo econômico limita os vídeos e o DIO a 5 e o Pulso a 10. O ajuste de duração de 4 a 60 segundos controla o ciclo visual de Pulso e DIO.
 
@@ -90,14 +101,20 @@ Experimente o [Equinócio](examples/temas/equinocio.serein-extension), um arquiv
 ## Overlay de voz nos jogos
 
 1. Em **Configurações → Atividade e jogos → Overlay nos jogos**, ative **Mostrar participantes da chamada**.
-2. Escolha um dos quatro cantos e a opacidade de 40% a 100%. Para esconder a lista durante o silêncio, ative **Mostrar só quem está falando**.
+2. Escolha um dos quatro cantos, o tamanho de 75% a 200% (padrão de 125%) e a opacidade de 40% a 100%. Para esconder a lista durante o silêncio, ative **Mostrar só quem está falando**.
 3. Entre em uma chamada e traga o jogo para a frente. Prefira o modo janela ou janela sem bordas. Se o jogo não aparecer na lista, volte a **Atividade e jogos**, clique em **Adicione-o!** e selecione o jogo aberto.
 
-Na 0.3.6, a foto e o nome ficam em uma linha sem fundo. Um aro indica quem está falando. Os ícones riscados indicam microfone ou áudio desativado.
+A foto e o nome ficam em uma linha sem fundo. Um aro indica quem está falando. Os ícones riscados indicam microfone ou áudio desativado.
 
-Em **Atividade e jogos → Efeitos ao falar**, escolha **Fogo**, **Raios**, **Órbita**, **Corações** ou **Sem efeito**. Confira a prévia antes de entrar na chamada. Desative **Mostrar efeitos de fala** para manter apenas o indicador de fala. **Mostrar visuais de perfil compartilhados** pode ser desligado separadamente. A redução de movimento e o alto contraste também pausam os efeitos de fala.
+Em **Atividade e jogos → Efeitos ao falar**, escolha **Fogo**, **Raios**, **Órbita**, **Corações** ou **Sem efeito**. Escolha **Pixel Art**, **HD** ou **Minimalista** e confira a prévia antes de entrar na chamada. Desative **Mostrar efeitos de fala** para manter apenas o indicador de fala. **Mostrar visuais de perfil compartilhados** pode ser desligado separadamente. A redução de movimento e o alto contraste também pausam os efeitos de fala.
 
-A escolha começa local. Para que outras pessoas a vejam, confira o texto e clique em **Compartilhar efeito**. O app acrescenta um marcador como `[Nepo:Fogo]` ao seu status. Esse texto é visível no Discord oficial. A animação funciona entre clientes compatíveis quando o Discord entrega a presença do participante. Status invisível, presença indisponível e bloqueios podem impedir a exibição. Ao trocar de efeito, publique novamente. **Remover do status** tira o marcador e preserva o restante do texto e seu prazo de expiração.
+| Pixel Art | HD | Minimalista |
+| --- | --- | --- |
+| ![Efeitos em pixels](docs/overlay-Pixel.png) | ![Efeitos suaves](docs/overlay-Hd.png) | ![Aros finos](docs/overlay-Minimal.png) |
+
+*Capturas em 200% com participantes fictícios. O cinza é a janela de teste atrás do overlay transparente.*
+
+A escolha começa local. Para que outras pessoas a vejam, confira o texto e clique em **Compartilhar efeito**. O app acrescenta um marcador como `[Nepo:Fogo.Pixel]` ao seu status. Esse texto é visível no Discord oficial. A animação funciona entre clientes compatíveis quando o Discord entrega a presença do participante. Status invisível, presença indisponível e bloqueios podem impedir a exibição. Use a 0.3.7 ou mais recente nos dois lados. Ao trocar de efeito ou estilo, publique novamente. **Remover do status** tira o marcador e preserva o restante do texto e seu prazo de expiração.
 
 A conta com ativação privada encontra o **Nepocord ADM** em **Configurações → Bater papo**. Escolha uma paleta ou duas cores próprias e ligue ou desligue o selo. **Compartilhar visual** inclui o perfil e o efeito de fala em um único marcador. A opção de compartilhar apenas a fala substitui o visual publicado. Os cosméticos aparecem em perfis compatíveis. A assinatura oficial e as permissões do Discord permanecem as mesmas.
 

@@ -1,10 +1,11 @@
 //! The cover palette is computed once per change, on the desktop's decoding worker.
-//! Music input consists only of a scalar, per-player peak from Windows.
+//! Only four levels and the fallback volume meter cross the audio/UI boundary.
 use crate::design::mix;
 use egui::{
 	Color32, ColorImage, Context, Mesh, Painter, Rect, Shape, Stroke, StrokeKind, TextureId, Vec2,
 	pos2, vec2,
 };
+use model::studio::{Preferences, Quality, Spectrum};
 use std::f32::consts::{PI, TAU};
 
 const DEFAULT: [Color32; 2] = [
@@ -63,55 +64,191 @@ pub fn album_palette(image: &ColorImage) -> [Color32; 2] {
 	[primary, accent]
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct Layers {
+	quality: Quality,
+	background: bool,
+	cover: bool,
+	waves: bool,
+	equalizer: bool,
+	ripples: bool,
+	particles: bool,
+}
+
+impl From<Preferences> for Layers {
+	fn from(p: Preferences) -> Self {
+		Self {
+			quality: p.quality(),
+			background: p.pulse_background,
+			cover: p.pulse_cover,
+			waves: p.pulse_waves,
+			equalizer: p.pulse_equalizer,
+			ripples: p.pulse_ripples,
+			particles: p.pulse_particles,
+		}
+	}
+}
+
+impl Layers {
+	pub(super) fn interval(self, response: &Response) -> u64 {
+		if response.quiet() {
+			return detail(self.quality, 125, 83, 67);
+		}
+		detail(self.quality, 100, 40, 25)
+	}
+}
+
+fn detail<T>(quality: Quality, eco: T, balanced: T, ultra: T) -> T {
+	match quality {
+		Quality::Economy => eco,
+		Quality::Balanced => balanced,
+		Quality::Ultra => ultra,
+	}
+}
+
+/// Each band has an independent fast envelope and a moving baseline. Sustained
+/// tones keep the equalizer raised without firing an impulse on every frame.
+#[derive(Clone, Copy, Default)]
+struct Band {
+	level: f32,
+	baseline: f32,
+	last: f32,
+	attack: f32,
+}
+
+impl Band {
+	fn tick(&mut self, input: f32, dt: f32) -> f32 {
+		let target = if input.is_finite() {
+			(input - 0.0004).clamp(0., 1.).sqrt()
+		} else {
+			0.
+		};
+		let change = target - self.last;
+		let rise = target - self.baseline;
+		self.last = target;
+		let rate = if target > self.level { 37. } else { 8.5 };
+		self.level += (target - self.level) * (1. - (-rate * dt).exp());
+		self.baseline += (target - self.baseline) * (1. - (-4.5 * dt).exp());
+		let impulse = if change > 0.045 && rise > 0.045 {
+			(1.6 * change + rise).min(1.)
+		} else {
+			0.
+		};
+		self.attack = (self.attack * (-8. * dt).exp()).max(impulse);
+		impulse
+	}
+}
+
+/// Fixed-size histories keep short accents visible even on low refresh rates.
+/// Ages are in seconds and only advance while the window has focus.
+#[derive(Clone, Copy, Default)]
+struct Burst {
+	age: f32,
+	strength: f32,
+	angle: f32,
+}
+const LIFETIME: f32 = 0.88;
+
+fn advance(bursts: &mut [Burst; 3], impulse: f32, dt: f32) {
+	for b in &mut *bursts {
+		b.age = (b.age + dt).min(LIFETIME);
+		if b.age >= LIFETIME {
+			b.strength = 0.;
+		}
+	}
+	if impulse > 0.22 && (bursts[0].strength == 0. || bursts[0].age >= 0.23) {
+		let angle = (bursts[0].angle + 2.4) % TAU;
+		bursts.rotate_right(1);
+		bursts[0] = Burst {
+			age: 0.,
+			strength: impulse,
+			angle,
+		};
+	}
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Response {
 	start: [Color32; 2],
 	target: [Color32; 2],
 	progress: f32,
-	level: f32,
-	baseline: f32,
-	attack: f32,
+	sub: Band,
+	bass: Band,
+	mid: Band,
+	high: Band,
+	rings: [Burst; 3],
+	sparks: [Burst; 3],
 }
+
 impl Default for Response {
 	fn default() -> Self {
 		Self {
 			start: DEFAULT,
 			target: DEFAULT,
 			progress: 1.,
-			level: 0.,
-			baseline: 0.,
-			attack: 0.,
+			sub: Band::default(),
+			bass: Band::default(),
+			mid: Band::default(),
+			high: Band::default(),
+			rings: Default::default(),
+			sparks: Default::default(),
 		}
 	}
 }
+
 impl Response {
-	fn palette(self) -> [Color32; 2] {
+	fn palette(&self) -> [Color32; 2] {
 		let u = self.progress * self.progress * (3. - 2. * self.progress);
 		std::array::from_fn(|i| mix(self.start[i], self.target[i], u))
 	}
-	pub(super) fn tick(&mut self, next: Option<[Color32; 2]>, peak: f32, dt: f32) {
+
+	pub(super) fn reset_audio(&mut self) {
+		*self = Self {
+			start: self.start,
+			target: self.target,
+			progress: self.progress,
+			..Default::default()
+		};
+	}
+
+	fn quiet(&self) -> bool {
+		self.progress >= 1.
+			&& self.rings[0].strength == 0.
+			&& self.sparks[0].strength == 0.
+			&& [self.sub, self.bass, self.mid, self.high]
+				.iter()
+				.all(|b| b.level < 0.01)
+	}
+
+	pub(super) fn tick(
+		&mut self,
+		next: Option<[Color32; 2]>,
+		peak: f32,
+		spectrum: Option<Spectrum>,
+		dt: f32,
+	) {
 		let next = next.unwrap_or(DEFAULT);
 		if self.target != next {
 			self.start = self.palette();
 			self.target = next;
 			self.progress = 0.;
 		}
-		if dt <= 0. {
+		if dt <= 0. || !dt.is_finite() {
 			return;
 		}
 		self.progress = (self.progress + dt / 0.85).min(1.);
-		// Distinguish short accents from sustained loud sounds. Absolute time
-		// constants keep the response similar at 10 fps and on high refresh panels.
-		let peak = if peak.is_finite() {
-			peak.clamp(0., 1.).sqrt()
-		} else {
-			0.
+		// Some(zero) means silence. Only an unavailable analyzer can fall
+		// back to the player meter; never mix an unrelated peak into a band.
+		let (sub, bass, mid, high) = match spectrum {
+			Some(s) => (s.sub * 1.8, s.bass * 1.6, s.mid * 1.8, s.high * 3.),
+			None => (peak, peak, peak, peak),
 		};
-		let rate = if peak > self.level { 33. } else { 7. };
-		self.level += (peak - self.level) * (1. - (-rate * dt).exp());
-		self.baseline += (peak - self.baseline) * (1. - (-3. * dt).exp());
-		self.attack = (self.attack * (-7. * dt).exp())
-			.max(((self.level - self.baseline) * 2.5).clamp(0., 1.));
+		self.sub.tick(sub, dt);
+		let kick = self.bass.tick(bass, dt);
+		self.mid.tick(mid, dt);
+		let treble = self.high.tick(high, dt);
+		advance(&mut self.rings, kick, dt);
+		advance(&mut self.sparks, treble, dt);
 	}
 }
 
@@ -130,15 +267,18 @@ fn sky(rect: Rect, art: Rect, phase: f32, colors: [Color32; 2], level: f32) -> M
 	let [a, b] = colors;
 	let night = mix(base, a, 0.16);
 	let dusk = mix(base, b, 0.19);
-	let orbit = Vec2::angled(phase) * 0.63;
+	// The two light pools breathe outward on sub-bass. Keep sky opacity
+	// bounded even with solid white or highly saturated artwork.
+	let orbit = Vec2::angled(phase) * (0.49 + 0.5 * level);
+	let spread = 1. / (1. + level * 0.68);
 	for y in 0..=10 {
 		for x in 0..=16 {
 			let u = x as f32 / 16.;
 			let v = y as f32 / 10.;
 			let pos = rect.min + vec2(rect.width() * u, rect.height() * v);
 			let d = (pos - art.center()) / art.width();
-			let halo = (0.32 + level * 0.10) / (1. + 1.8 * (d - orbit).length_sq());
-			let halo2 = (0.34 + level * 0.09) / (1. + 1.6 * (d + orbit).length_sq());
+			let halo = (0.27 + level * 0.17) / (1. + 1.8 * spread * (d - orbit).length_sq());
+			let halo2 = (0.27 + level * 0.16) / (1. + 1.6 * spread * (d + orbit).length_sq());
 			let sky = mix(night, dusk, (0.62 * v + 0.38 * u).clamp(0., 1.));
 			mesh.colored_vertex(pos, mix(mix(sky, a, halo), b, halo2));
 			if x > 0 && y > 0 {
@@ -151,10 +291,10 @@ fn sky(rect: Rect, art: Rect, phase: f32, colors: [Color32; 2], level: f32) -> M
 	mesh
 }
 
-fn waves(rect: Rect, phase: f32, level: f32, economy: bool, colors: [Color32; 3]) -> Mesh {
+fn waves(rect: Rect, phase: f32, level: f32, quality: Quality, colors: [Color32; 3]) -> Mesh {
 	let mut mesh = Mesh::default();
-	let steps = if economy { 64 } else { 112 };
-	let tracks = if economy { 2 } else { 4 };
+	let steps = detail(quality, 64, 112, 152);
+	let tracks = detail(quality, 2, 4, 5);
 	mesh.reserve_vertices((steps + 1) * tracks * 5);
 	mesh.reserve_triangles(steps * tracks * 8);
 	let amplitude = (0.017 + level * 0.081) * rect.height();
@@ -192,39 +332,157 @@ fn waves(rect: Rect, phase: f32, level: f32, economy: bool, colors: [Color32; 3]
 	mesh
 }
 
-// These radial bars stylize a single measured level. They do not claim to be
-// frequency bins, nor does the client capture a music stream to compute them.
+// Around each half of the circle, bins run from sub-bass at the bottom to
+// treble at the top. Interpolation fills the gaps between the four meters.
 fn orbit(
 	art: Rect,
 	phase: f32,
-	level: f32,
-	attack: f32,
+	response: &Response,
 	colors: [Color32; 3],
-	economy: bool,
+	quality: Quality,
 ) -> Mesh {
-	let count = if economy { 48 } else { 88 };
+	let count = detail(quality, 64, 112, 168);
 	let mut mesh = Mesh::default();
-	mesh.reserve_vertices(count * 4);
-	mesh.reserve_triangles(count * 2);
-	let radius = art.width() * 0.746;
+	mesh.reserve_vertices(count * 8);
+	mesh.reserve_triangles(count * 6);
+	let radius = art.width() * 0.77;
+	let bands = [response.sub, response.bass, response.mid, response.high];
 	for i in 0..count {
-		let angle = TAU * i as f32 / count as f32;
+		let turn = i as f32 / count as f32;
+		let angle = TAU * (turn + 0.25);
+		let pos = (turn.min(1. - turn) * 6.).clamp(0., 3.);
+		let j = (pos as usize).min(2);
+		let blend = |a: f32, b: f32| a + (b - a) * (pos - j as f32);
+		let level = blend(bands[j].level, bands[j + 1].level);
+		let accent = blend(bands[j].attack, bands[j + 1].attack);
 		let dir = Vec2::angled(angle);
-		let side = dir.rot90() * (radius * 1.62 / count as f32);
-		let pulse =
-			0.55 + 0.25 * (angle * 4. - phase * 3.).sin() + 0.20 * (angle * 11. + phase * 5.).cos();
-		let inner = art.center() + dir * radius;
-		let outer = inner + dir * (radius * (0.015 + level * 0.12 * pulse + attack * 0.047));
+		let side = dir.rot90() * (radius * 1.65 / count as f32);
+		let pulse = 0.67
+			+ 0.20 * (angle * 10. - phase * 5.).sin()
+			+ 0.13 * (angle * 23. + phase * 6.).cos();
+		let height = radius * (0.015 + level * 0.18 * pulse + accent * 0.053);
 		let color = mix(colors[0], colors[1], 0.5 + 0.5 * (angle + phase).cos());
-		let idx = mesh.vertices.len() as u32;
-		for p in [inner - side, inner + side] {
-			mesh.colored_vertex(p, color.gamma_multiply(0.42 + level * 0.42));
+		let cap = mix(color, colors[2], 0.3 + 0.7 * accent);
+		let body = color.gamma_multiply(0.49 + level * 0.38);
+		let tip = cap.gamma_multiply(0.68 + level * 0.32);
+		for (n, (shift, tint, width)) in [
+			(-radius * 0.04, Color32::TRANSPARENT, 1.4),
+			(0., body, 1.),
+			(height, tip, 0.85),
+			(
+				height + radius * (0.02 + accent * 0.07),
+				Color32::TRANSPARENT,
+				1.15,
+			),
+		]
+		.into_iter()
+		.enumerate()
+		{
+			let p = art.center() + dir * (radius + shift);
+			let idx = mesh.vertices.len() as u32;
+			mesh.colored_vertex(p - side * width, tint);
+			mesh.colored_vertex(p + side * width, tint);
+			if n > 0 {
+				mesh.add_triangle(idx - 2, idx - 1, idx);
+				mesh.add_triangle(idx, idx - 1, idx + 1);
+			}
 		}
-		for p in [outer - side, outer + side] {
-			mesh.colored_vertex(p, mix(color, colors[2], attack).gamma_multiply(0.75));
+	}
+	mesh
+}
+
+fn ripples(art: Rect, response: &Response, colors: [Color32; 3], quality: Quality) -> Mesh {
+	let steps = detail(quality, 52, 88, 132);
+	let mut mesh = Mesh::default();
+	let rings = &response.rings[..detail(quality, 1, 2, 3)];
+	mesh.reserve_vertices(rings.len() * (steps + 1) * 4);
+	mesh.reserve_triangles(rings.len() * steps * 6);
+	for ring in rings.iter().filter(|ring| ring.strength > 0.) {
+		let t = ring.age / LIFETIME;
+		let radius = art.width() * (0.74 + 1.10 * t * (2. - t));
+		let width = art.width() * (0.055 + t * 0.1);
+		let fade = ring.strength * (1. - t).powi(2);
+		for i in 0..=steps {
+			let a = TAU * i as f32 / steps as f32;
+			let dir = Vec2::angled(a);
+			let tint = mix(colors[0], colors[1], 0.5 + 0.5 * (a + ring.angle).sin());
+			let idx = mesh.vertices.len() as u32;
+			for (offset, opacity) in [(-width, 0.), (-2., 0.15), (0., 0.75), (2., 0.)] {
+				mesh.colored_vertex(
+					art.center() + dir * (radius + offset),
+					tint.gamma_multiply(fade * opacity),
+				);
+			}
+			if i > 0 {
+				for n in idx..idx + 3 {
+					mesh.add_triangle(n - 4, n, n + 1);
+					mesh.add_triangle(n - 4, n + 1, n - 3);
+				}
+			}
 		}
-		mesh.add_triangle(idx, idx + 1, idx + 2);
-		mesh.add_triangle(idx + 2, idx + 1, idx + 3);
+	}
+	mesh
+}
+
+// Draw a whole field of glints in one small batch. Each diamond has an
+// opaque core and fades linearly to transparent at the edges.
+fn glint(mesh: &mut Mesh, center: egui::Pos2, axis: Vec2, side: Vec2, color: Color32) {
+	let i = mesh.vertices.len() as u32;
+	mesh.colored_vertex(center, color);
+	for v in [axis, side, -axis, -side] {
+		mesh.colored_vertex(center + v, Color32::TRANSPARENT);
+	}
+	for (a, b) in [(1, 2), (2, 3), (3, 4), (4, 1)] {
+		mesh.add_triangle(i, i + a, i + b);
+	}
+}
+
+fn particles(
+	rect: Rect,
+	art: Rect,
+	phase: f32,
+	response: &Response,
+	colors: [Color32; 3],
+	quality: Quality,
+) -> Mesh {
+	let count = detail(quality, 30, 68, 112);
+	let sparks = detail(quality, 14, 26, 40);
+	let mut mesh = Mesh::default();
+	let total = count + sparks * response.sparks.len();
+	mesh.reserve_vertices(total * 5);
+	mesh.reserve_triangles(total * 4);
+	for i in 0..count {
+		let k = i as f32;
+		let age = (k * 0.618034 + phase / TAU).fract();
+		let pos = rect.left_bottom()
+			+ vec2(
+				rect.width() * (0.013 + 0.974 * (k * 0.754878).fract()) + 18. * (phase + k).sin(),
+				-rect.height() * (0.085 + 0.85 * age),
+			);
+		let opacity = (PI * age).sin() * (0.64 + 0.35 * response.high.level);
+		let color = colors[i % 3].gamma_multiply(opacity);
+		let size = 1.6 + (k % 4.) * 0.66 + response.high.level * 2.4;
+		glint(&mut mesh, pos, vec2(size, 0.), vec2(0., size), color);
+	}
+	for burst in response.sparks.iter().filter(|b| b.strength > 0.) {
+		let t = burst.age / LIFETIME;
+		let fade = (1. - t).powi(2);
+		for i in 0..sparks {
+			let k = i as f32;
+			let dir = Vec2::angled(k * 2.4 + burst.angle);
+			let length = 0.46 + (k * 0.377).fract() * 0.89;
+			let distance = art.width() * (0.79 + (1. - fade) * length);
+			let pos = art.center() + dir * distance;
+			let tint =
+				mix(colors[i % 2], colors[2], fade).gamma_multiply((1. - t) * burst.strength);
+			glint(
+				&mut mesh,
+				pos,
+				dir * (2.5 + 10. * fade),
+				dir.rot90() * (1. + 1.2 * length),
+				tint,
+			);
+		}
 	}
 	mesh
 }
@@ -249,71 +507,90 @@ fn record(painter: &Painter, art: Rect, phase: f32, colors: [Color32; 3]) {
 	);
 }
 
+fn pulsing_cover(art: Rect, bass: Band) -> Rect {
+	art.expand(art.width() * (bass.level * 0.011 + bass.attack * 0.019))
+}
+
 pub(super) fn paint(ctx: &Context, rect: Rect, frame: super::Frame, cover: Option<TextureId>) {
 	let background = super::background_painter(ctx, rect);
 	let mut painter = background.clone();
 	let phase = frame.phase;
-	let level = frame.pulse.level;
-	let attack = frame.pulse.attack;
+	let layers = frame.layers;
+	let response = &frame.pulse;
 	let art = sleeve(rect);
-	let tones = frame.pulse.palette();
+	let tones = response.palette();
 	let colors = [
 		mix(tones[0], Color32::WHITE, 0.36),
 		mix(tones[1], Color32::WHITE, 0.32),
 		mix(mix(tones[0], tones[1], 0.45), Color32::WHITE, 0.76),
 	];
-	painter.add(Shape::mesh(sky(rect, art, phase, tones, level)));
-	painter.multiply_opacity(0.55 + 0.45 * frame.strength);
-	painter.add(Shape::mesh(waves(
-		rect,
-		phase,
-		level,
-		frame.economy,
-		colors,
-	)));
-	for i in 0..if frame.economy { 26 } else { 68 } {
-		let k = i as f32;
-		let age = (k * 0.618034 + phase / TAU).fract();
-		let pos = rect.left_bottom()
-			+ vec2(
-				rect.width() * (0.013 + 0.974 * (k * 0.754878).fract())
-					+ (14. + 12. * level) * (phase + k).sin(),
-				-rect.height() * (0.085 + 0.85 * age),
-			);
-		let opacity = (PI * age).sin() * (0.64 + 0.35 * level);
-		let color = colors[i % 3].gamma_multiply(opacity);
-		let radius = 0.8 + (k % 4.) * 0.37 + attack * 1.3;
-		painter.circle_filled(pos, radius, color);
-		if !frame.economy && i % 5 == 0 {
-			painter.circle_filled(pos, radius * 2.4, color.gamma_multiply(0.14));
-		}
-	}
-	painter.add(Shape::mesh(orbit(
-		art,
-		phase,
-		level,
-		attack,
-		colors,
-		frame.economy,
-	)));
-	if let Some(id) = cover {
-		let uv = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
-		for i in [3., 2., 1.] {
-			painter.rect_filled(
-				art.expand(i * (4. + attack * 3.)),
-				15,
-				colors[1].gamma_multiply(0.052),
-			);
-		}
-		painter.add(egui::epaint::RectShape::filled(art, 10, Color32::WHITE).with_texture(id, uv));
-		painter.rect_stroke(
+	if layers.background {
+		painter.add(Shape::mesh(sky(
+			rect,
 			art,
-			10,
-			Stroke::new(1.5, colors[2].gamma_multiply(0.6)),
-			StrokeKind::Inside,
-		);
+			phase,
+			tones,
+			response.sub.level,
+		)));
 	} else {
-		record(&painter, art, phase, colors);
+		let theme =
+			crate::design::colors(ctx.theme() == egui::Theme::Dark, crate::design::variant());
+		painter.rect_filled(rect, 0, theme.base.to_opaque());
+	}
+	painter.multiply_opacity(0.55 + 0.45 * frame.strength);
+	if layers.ripples && response.rings[0].strength > 0. {
+		painter.add(Shape::mesh(ripples(art, response, colors, layers.quality)));
+	}
+	if layers.waves {
+		painter.add(Shape::mesh(waves(
+			rect,
+			phase,
+			response.mid.level,
+			layers.quality,
+			colors,
+		)));
+	}
+	if layers.particles {
+		painter.add(Shape::mesh(particles(
+			rect,
+			art,
+			phase,
+			response,
+			colors,
+			layers.quality,
+		)));
+	}
+	if layers.equalizer {
+		painter.add(Shape::mesh(orbit(
+			art,
+			phase,
+			response,
+			colors,
+			layers.quality,
+		)));
+	}
+	if layers.cover {
+		let art = pulsing_cover(art, response.bass);
+		if let Some(id) = cover {
+			let uv = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
+			for i in [3., 2., 1.] {
+				painter.rect_filled(
+					art.expand(i * (4. + response.bass.attack * 3.)),
+					15,
+					colors[1].gamma_multiply(0.052),
+				);
+			}
+			painter
+				.add(egui::epaint::RectShape::filled(art, 10, Color32::WHITE).with_texture(id, uv));
+			painter.rect_stroke(
+				art,
+				10,
+				Stroke::new(1.5, colors[2].gamma_multiply(0.6)),
+				StrokeKind::Inside,
+			);
+		} else {
+			record(&painter, art, phase, colors);
+		}
 	}
 	super::shade_for_ink(ctx, &background, rect, frame.strength);
 }
@@ -345,16 +622,16 @@ mod tests {
 		let mut response = Response::default();
 		let red = [Color32::RED; 2];
 		let blue = [Color32::BLUE; 2];
-		response.tick(Some(red), 1., 0.35);
+		response.tick(Some(red), 1., None, 0.35);
 		let before = response.palette();
 		assert_ne!(before, DEFAULT);
 		assert_ne!(before, red);
-		response.tick(Some(blue), 0., 0.);
+		response.tick(Some(blue), 0., None, 0.);
 		assert_eq!(response.palette(), before);
-		response.tick(Some(blue), 0., 1.);
+		response.tick(Some(blue), 0., None, 1.);
 		assert_eq!(response.palette(), blue);
-		assert!(response.level < 0.01);
-		response.tick(None, 0., 1.);
+		assert!(response.quiet());
+		response.tick(None, 0., None, 1.);
 		assert_eq!(response.palette(), DEFAULT);
 	}
 
@@ -362,19 +639,98 @@ mod tests {
 	fn waves_follow_meter_and_economy_reduces_geometry() {
 		let rect = Rect::from_min_size(pos2(11., 20.), vec2(1600., 900.));
 		let colors = [DEFAULT[0], DEFAULT[1], Color32::WHITE];
-		let quiet = waves(rect, 0., 0., false, colors);
-		let loud = waves(rect, 0., 1., false, colors);
-		let eco = waves(rect, 0., 1., true, colors);
+		let quiet = waves(rect, 0., 0., Quality::Balanced, colors);
+		let loud = waves(rect, 0., 1., Quality::Balanced, colors);
+		let eco = waves(rect, 0., 1., Quality::Economy, colors);
 		assert!(quiet.is_valid() && loud.is_valid() && eco.is_valid());
 		assert!(loud.calc_bounds().height() > quiet.calc_bounds().height());
 		assert!(eco.vertices.len() < loud.vertices.len() / 2);
 		let art = sleeve(rect);
 		assert!(sky(rect, art, 0., DEFAULT, 1.).is_valid());
-		assert!(orbit(art, 0., 1., 1., colors, true).is_valid());
+		let mut response = Response::default();
+		let idle = orbit(art, 0., &response, colors, Quality::Balanced);
+		response.tick(None, 1., None, 0.1);
+		for quality in [Quality::Economy, Quality::Balanced, Quality::Ultra] {
+			let meter = orbit(art, 0., &response, colors, quality);
+			assert!(meter.is_valid() && meter.calc_bounds().height() > idle.calc_bounds().height());
+			assert!(ripples(art, &response, colors, quality).is_valid());
+			assert!(particles(rect, art, 0., &response, colors, quality).is_valid());
+		}
+	}
+
+	#[test]
+	fn independent_bands_drive_bloom_kicks_waves_and_treble_bursts() {
+		let render = |s| {
+			let mut r = Response::default();
+			r.tick(None, 1., Some(s), 0.08);
+			r
+		};
+		let idle = render(Spectrum::default());
 		assert!(
-			orbit(art, 0., 1., 1., colors, false).calc_bounds().height()
-				> orbit(art, 0., 0., 0., colors, false).calc_bounds().height()
+			idle.quiet(),
+			"a genuine silent reading must override a stale peak"
 		);
+		let sub = render(Spectrum {
+			sub: 0.5,
+			..Default::default()
+		});
+		assert!(sub.sub.level > 0.5 && sub.rings[0].strength == 0. && sub.sparks[0].strength == 0.);
+		let kick = Spectrum {
+			bass: 0.7,
+			..Default::default()
+		};
+		let mut bass = render(kick);
+		let art = Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(220.));
+		assert!(pulsing_cover(art, bass.bass).width() > art.width());
+		assert!(bass.rings[0].strength > 0. && bass.sparks[0].strength == 0.);
+		for _ in 0..15 {
+			bass.tick(None, 0., Some(kick), 0.08);
+		}
+		assert_eq!(
+			bass.rings[0].strength, 0.,
+			"a held note must not keep retriggering"
+		);
+		let mid = render(Spectrum {
+			mid: 0.33,
+			..Default::default()
+		});
+		assert!(mid.mid.level > 0.4 && mid.bass.level == 0. && mid.high.level == 0.);
+		let mut treble = render(Spectrum {
+			high: 0.2,
+			..Default::default()
+		});
+		assert!(treble.sparks[0].strength > 0. && treble.rings[0].strength == 0.);
+		treble.reset_audio();
+		assert!(treble.quiet());
+	}
+
+	#[test]
+	fn idle_slows_each_quality_and_bad_meter_values_do_not_poison_following_frames() {
+		let mut response = Response::default();
+		response.tick(
+			None,
+			f32::INFINITY,
+			Some(Spectrum {
+				sub: f32::NAN,
+				bass: f32::INFINITY,
+				mid: -1.,
+				high: f32::NEG_INFINITY,
+			}),
+			0.05,
+		);
+		assert!(response.quiet());
+		let mut active = response;
+		active.tick(None, 0.55, None, 0.05);
+		let mut last = u64::MAX;
+		for quality in [Quality::Economy, Quality::Balanced, Quality::Ultra] {
+			let layers = Layers {
+				quality,
+				..Default::default()
+			};
+			let interval = layers.interval(&active);
+			assert!(interval < last && interval < layers.interval(&response));
+			last = interval;
+		}
 	}
 
 	#[test]

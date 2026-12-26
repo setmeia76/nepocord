@@ -149,7 +149,12 @@ impl Backdrop {
 		active: bool,
 		visible: bool,
 	) {
-		let mode = if active && p.intensity > 0 && !p.high_contrast && !p.reduce_motion {
+		let mode = if active
+			&& p.intensity > 0
+			&& !p.high_contrast
+			&& !p.reduce_motion
+			&& (p.motion != Motion::Pulse || p.pulse_enabled())
+		{
 			p.motion
 		} else {
 			Motion::Off
@@ -172,34 +177,41 @@ impl Backdrop {
 			}
 		}
 		#[cfg(target_os = "windows")]
-		let level = if mode == Motion::Pulse && p.local_apps && visible {
-			let feed = self
-				.music
-				.get_or_insert_with(|| music::start(runtime, ctx.clone()));
-			let (art, level) = feed.take();
-			match art {
-				Some(Some((image, colors))) => {
-					self.colors = Some(colors);
-					self.upload(ctx, image);
-				}
-				Some(None) => {
+		let (level, spectrum) =
+			if mode == Motion::Pulse && (p.local_apps || p.pulse_system_audio) && visible {
+				if self.music.as_ref().is_some_and(|feed| !feed.matches(p)) {
+					// Release the prior source and its artwork before enabling a new one.
+					self.music = None;
 					self.colors = None;
 					self.texture = None;
 				}
-				None => {}
-			}
-			level
-		} else {
-			self.music = None;
-			self.colors = None;
-			if mode == Motion::Pulse {
-				self.texture = None;
-			}
-			0.
-		};
+				let feed = self
+					.music
+					.get_or_insert_with(|| music::start(runtime, ctx.clone(), p));
+				let (art, signal) = feed.take();
+				match art {
+					Some(Some((image, colors))) => {
+						self.colors = Some(colors);
+						self.upload(ctx, image);
+					}
+					Some(None) => {
+						self.colors = None;
+						self.texture = None;
+					}
+					None => {}
+				}
+				signal
+			} else {
+				self.music = None;
+				self.colors = None;
+				if mode == Motion::Pulse {
+					self.texture = None;
+				}
+				(0., None)
+			};
 		#[cfg(target_os = "windows")]
 		if mode == Motion::Pulse {
-			ui::design::set_music_backdrop(self.texture.as_ref(), level, self.colors);
+			ui::design::set_music_backdrop(self.texture.as_ref(), level, self.colors, spectrum);
 			return;
 		}
 		ui::design::set_backdrop_media(mode, self.texture.as_ref(), 0.);
@@ -214,17 +226,67 @@ mod music {
 
 	type Artwork = (ColorImage, [egui::Color32; 2]);
 
+	use model::studio::{Quality, Spectrum};
+
 	#[derive(Default)]
+	struct Signal {
+		level: f32,
+		spectrum: Option<Spectrum>,
+		sampled: Option<Instant>,
+	}
+	impl Signal {
+		fn current(&self) -> (f32, Option<Spectrum>) {
+			if self
+				.sampled
+				.is_some_and(|at| at.elapsed() <= Duration::from_millis(180))
+			{
+				(self.level, self.spectrum)
+			} else {
+				(0., None)
+			}
+		}
+		fn update(&mut self, level: f32, bands: Option<Spectrum>, retain: f32) {
+			// Keep brief transients between two visual frames. Reset if an SMTC
+			// lookup stalls instead of showing the previous peak indefinitely.
+			let (prior, previous) = self.current();
+			self.level = level.max(prior * retain);
+			self.spectrum = match (bands, previous) {
+				(Some(b), Some(old)) => Some(Spectrum {
+					sub: b.sub.max(old.sub * retain),
+					bass: b.bass.max(old.bass * retain),
+					mid: b.mid.max(old.mid * retain),
+					high: b.high.max(old.high * retain),
+				}),
+				_ => bands,
+			};
+			self.sampled = Some(Instant::now());
+		}
+	}
+
 	pub(super) struct Feed {
+		source: (bool, bool, Quality),
 		// No update, clear previous art, or replace with the new track.
 		cover: Mutex<Option<Option<Artwork>>>,
-		level: Mutex<f32>,
+		signal: Mutex<Signal>,
 	}
 	impl Feed {
-		pub(super) fn take(&self) -> (Option<Option<Artwork>>, f32) {
+		pub(super) fn new(p: Preferences) -> Self {
+			Self {
+				source: Self::source(p),
+				cover: Mutex::default(),
+				signal: Mutex::default(),
+			}
+		}
+		fn source(p: Preferences) -> (bool, bool, Quality) {
+			(p.local_apps, p.pulse_system_audio, p.quality())
+		}
+		pub(super) fn matches(&self, p: Preferences) -> bool {
+			self.source == Self::source(p)
+		}
+		pub(super) fn take(&self) -> (Option<Option<Artwork>>, (f32, Option<Spectrum>)) {
 			(
 				self.cover.lock().unwrap().take(),
-				*self.level.lock().unwrap(),
+				self.signal.lock().unwrap().current(),
 			)
 		}
 	}
@@ -258,12 +320,18 @@ mod music {
 		Some(ColorImage::from_rgb([edge as usize; 2], &rgb))
 	}
 
-	pub(super) fn start(runtime: &Runtime, ctx: egui::Context) -> Arc<Feed> {
-		let feed = Arc::<Feed>::default();
+	pub(super) fn start(runtime: &Runtime, ctx: egui::Context, p: Preferences) -> Arc<Feed> {
+		let feed = Arc::new(Feed::new(p));
+		let retain = match p.quality() {
+			Quality::Economy => 0.65,
+			Quality::Balanced => 0.75,
+			Quality::Ultra => 0.81,
+		};
 		// Dropping the only owner cancels the monitor and isolates late results.
 		let weak = Arc::downgrade(&feed);
 		runtime.spawn_blocking(move || {
 			platform::spotify_session::monitor_music(
+				p,
 				|| weak.strong_count() != 0,
 				|bytes| {
 					let stopped = bytes.is_none();
@@ -274,17 +342,15 @@ mod music {
 					});
 					if let Some(target) = weak.upgrade() {
 						*target.cover.lock().unwrap() = Some(cover);
-						if stopped {
-							*target.level.lock().unwrap() = 0.;
+						if stopped && !p.pulse_system_audio {
+							*target.signal.lock().unwrap() = Signal::default();
 						}
 						ctx.request_repaint();
 					}
 				},
-				|peak| {
+				|peak, spectrum| {
 					if let Some(target) = weak.upgrade() {
-						let mut level = target.level.lock().unwrap();
-						// Immediate attack, short decay to bridge audio samples between paints.
-						*level = peak.max(*level * 0.70);
+						target.signal.lock().unwrap().update(peak, spectrum, retain);
 					}
 				},
 			);
@@ -349,26 +415,45 @@ mod tests {
 			..Default::default()
 		};
 		// Inject a dormant feed so the test never opens the user's media session.
-		let seed = |monitor: &mut Backdrop| {
+		let seed = |monitor: &mut Backdrop, prefs: Preferences| {
 			let img = ColorImage::filled([4, 4], egui::Color32::RED);
 			monitor.colors = Some(ui::design::album_palette(&img));
 			monitor.upload(&ctx, img);
-			monitor.music = Some(Default::default());
+			monitor.music = Some(std::sync::Arc::new(music::Feed::new(prefs)));
 		};
-		seed(&mut backdrop);
+		seed(&mut backdrop, prefs);
 		backdrop.poll(&runtime, &ctx, prefs, true, true);
 		assert!(backdrop.texture.is_some() && backdrop.colors.is_some());
 		backdrop.poll(&runtime, &ctx, prefs, true, false);
 		assert!(
 			backdrop.music.is_none() && backdrop.texture.is_none() && backdrop.colors.is_none()
 		);
-		seed(&mut backdrop);
+		seed(&mut backdrop, prefs);
 		prefs.local_apps = false;
 		backdrop.poll(&runtime, &ctx, prefs, true, true);
 		assert!(
 			backdrop.music.is_none() && backdrop.texture.is_none() && backdrop.colors.is_none()
 		);
-		seed(&mut backdrop);
+		prefs.pulse_system_audio = true;
+		seed(&mut backdrop, prefs);
+		backdrop.poll(&runtime, &ctx, prefs, true, true);
+		assert!(backdrop.music.is_some());
+		prefs.pulse_system_audio = false;
+		assert!(!backdrop.music.as_ref().unwrap().matches(prefs));
+		prefs.local_apps = true;
+		seed(&mut backdrop, prefs);
+		let disabled = Preferences {
+			pulse_background: false,
+			pulse_cover: false,
+			pulse_waves: false,
+			pulse_ripples: false,
+			pulse_particles: false,
+			pulse_equalizer: false,
+			..prefs
+		};
+		backdrop.poll(&runtime, &ctx, disabled, true, true);
+		assert!(backdrop.music.is_none() && backdrop.mode == Motion::Off);
+		seed(&mut backdrop, prefs);
 		prefs.motion = Motion::PolarSky;
 		backdrop.poll(&runtime, &ctx, prefs, true, true);
 		assert!(

@@ -3,7 +3,7 @@
 use crate::{State, auth::AuthState};
 use model::{
 	Id,
-	studio::{ProfileLook, SpeechEffect as Fx},
+	studio::{ProfileLook, SpeechEffect as Fx, SpeechLook, SpeechStyle},
 };
 use sha2::{Digest, Sha256};
 
@@ -15,7 +15,7 @@ const PUBLIC_LOOK: [u8; 32] = [
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Showcase {
-	pub effect: Fx,
+	pub speech: SpeechLook,
 	pub profile: Option<ProfileLook>,
 }
 fn name(fx: Fx) -> &'static str {
@@ -37,7 +37,8 @@ fn display_commitment(id: Id, code: u64) -> [u8; 32] {
 		.into()
 }
 
-fn suffix(text: &str) -> Option<(&str, Fx, Option<(ProfileLook, u64)>)> {
+type Marker<'a> = (&'a str, SpeechLook, Option<(ProfileLook, u64)>);
+fn suffix(text: &str) -> Option<Marker<'_>> {
 	if text.len() > 512 {
 		return None;
 	}
@@ -68,19 +69,26 @@ fn suffix(text: &str) -> Option<(&str, Fx, Option<(ProfileLook, u64)>)> {
 		}
 		None => (tail, None),
 	};
+	// Original v0.3.6 markers keep the smooth rendering and still round-trip.
+	let (tag, style) = match tag.split_once('.') {
+		None => (tag, SpeechStyle::Hd),
+		Some((name, "Pixel")) => (name, SpeechStyle::Pixel),
+		Some((name, "Mini")) => (name, SpeechStyle::Minimal),
+		_ => return None,
+	};
 	let effect = [Fx::Off, Fx::Fire, Fx::Electric, Fx::Orbit, Fx::Hearts]
 		.into_iter()
 		.find(|fx| name(*fx) == tag)?;
-	if profile.is_none() && effect == Fx::Off {
+	if effect == Fx::Off && (profile.is_none() || style != SpeechStyle::Hd) {
 		return None;
 	}
-	Some((prior, effect, profile))
+	Some((prior, SpeechLook { effect, style }, profile))
 }
 fn decoded(text: &str, user: Id, expected: &[u8; 32]) -> Option<Showcase> {
-	let (_, effect, data) = suffix(text)?;
+	let (_, speech, data) = suffix(text)?;
 	let profile =
 		data.and_then(|(look, code)| (display_commitment(user, code) == *expected).then_some(look));
-	Some(Showcase { effect, profile })
+	Some(Showcase { speech, profile })
 }
 /// Returns the user's existing text verbatim, unless the final token is a well-formed marker.
 pub fn without_tag(text: &str) -> &str {
@@ -88,7 +96,8 @@ pub fn without_tag(text: &str) -> &str {
 }
 /// Composition never truncates the user's text. The caller must check the Discord
 /// character and byte limits on the complete preview before letting the user apply it.
-fn compose(text: &str, fx: Fx, profile: Option<(ProfileLook, u64)>) -> String {
+fn compose(text: &str, speech: SpeechLook, profile: Option<(ProfileLook, u64)>) -> String {
+	let fx = speech.effect;
 	let mut out = without_tag(text).to_owned();
 	if fx == Fx::Off && profile.is_none() {
 		return out;
@@ -98,6 +107,13 @@ fn compose(text: &str, fx: Fx, profile: Option<(ProfileLook, u64)>) -> String {
 	}
 	out.push_str(PREFIX);
 	out.push_str(name(fx));
+	if fx != Fx::Off {
+		out.push_str(match speech.style {
+			SpeechStyle::Pixel => ".Pixel",
+			SpeechStyle::Minimal => ".Mini",
+			SpeechStyle::Hd => "",
+		});
+	}
 	if let Some((look, code)) = profile {
 		use std::fmt::Write;
 		let _ = write!(
@@ -114,8 +130,23 @@ fn compose(text: &str, fx: Fx, profile: Option<(ProfileLook, u64)>) -> String {
 }
 impl State {
 	pub fn showcase_preview(&self, text: &str, effect: Fx, profile: Option<ProfileLook>) -> String {
+		self.styled_preview(
+			text,
+			SpeechLook {
+				effect,
+				..Default::default()
+			},
+			profile,
+		)
+	}
+	pub fn styled_preview(
+		&self,
+		text: &str,
+		speech: SpeechLook,
+		profile: Option<ProfileLook>,
+	) -> String {
 		let verified = profile.and_then(|look| self.public_style_code().map(|code| (look, code)));
-		compose(text, effect, verified)
+		compose(text, speech, verified)
 	}
 
 	/// Restrict decoration to a live, visible presence of the actual author.
@@ -139,30 +170,33 @@ impl State {
 	}
 
 	pub fn speech_effect(&self, user: Id, prefs: &model::studio::Preferences) -> Fx {
+		self.speech_look(user, prefs).effect
+	}
+	pub fn speech_look(&self, user: Id, prefs: &model::studio::Preferences) -> SpeechLook {
 		if prefs.high_contrast
 			|| prefs.reduce_motion
 			|| !prefs.show_speech_effects
 			|| self.auth != AuthState::Authenticated
 			|| self.demo
 		{
-			return Fx::Off;
+			return SpeechLook::default();
 		}
 		if self.user.as_ref().is_some_and(|me| me.id == user) {
-			return prefs.speech_effect;
+			return prefs.speech_look();
 		}
 		if !self.gateway_connected
 			|| self.user_blocked(user) == Some(true)
 			|| self.user_ignored(user) == Some(true)
 		{
-			return Fx::Off;
+			return SpeechLook::default();
 		}
 		let read = |status: Option<&str>, text: Option<&str>| {
 			if matches!(status, Some("online" | "idle" | "dnd")) {
 				text.and_then(suffix)
-					.map(|(_, effect, _)| effect)
+					.map(|(_, speech, _)| speech)
 					.unwrap_or_default()
 			} else {
-				Fx::Off
+				SpeechLook::default()
 			}
 		};
 		if let Some(p) = self.presence_for(user) {
@@ -194,7 +228,7 @@ impl State {
 				return read(member.status.as_deref(), member.custom_status.as_deref());
 			}
 		}
-		Fx::Off
+		SpeechLook::default()
 	}
 }
 
@@ -203,21 +237,38 @@ mod tests {
 	use super::*;
 	#[test]
 	fn public_effects_roundtrip_without_stacking_or_overwriting_text() {
-		for fx in [Fx::Fire, Fx::Electric, Fx::Orbit, Fx::Hearts] {
-			let tag = compose("🎙️ Em call", fx, None);
-			assert_eq!(
-				decoded(&tag, Id(10), &PUBLIC_LOOK),
-				Some(Showcase {
-					effect: fx,
-					profile: None
-				})
-			);
-			assert_eq!(compose(&tag, fx, None), tag);
-			assert_eq!(compose(&tag, Fx::Off, None), "🎙️ Em call");
-			assert_eq!(without_tag(&compose("", fx, None)), "");
+		for effect in [Fx::Fire, Fx::Electric, Fx::Orbit, Fx::Hearts] {
+			for style in [SpeechStyle::Pixel, SpeechStyle::Hd, SpeechStyle::Minimal] {
+				let speech = SpeechLook { effect, style };
+				let tag = compose("🎙️ Em call", speech, None);
+				assert_eq!(
+					decoded(&tag, Id(10), &PUBLIC_LOOK),
+					Some(Showcase {
+						speech,
+						profile: None
+					})
+				);
+				assert_eq!(compose(&tag, speech, None), tag);
+				assert_eq!(compose(&tag, SpeechLook::default(), None), "🎙️ Em call");
+				assert_eq!(without_tag(&compose("", speech, None)), "");
+			}
 		}
+		assert_eq!(
+			compose(
+				"[Nepo:Amor.Mini]",
+				SpeechLook {
+					effect: Fx::Fire,
+					style: SpeechStyle::Hd
+				},
+				None
+			),
+			"[Nepo:Fogo]"
+		);
 		for invalid in [
 			"[Nepo:Perfil]",
+			"[Nepo:Fogo.Pixel.Mini]",
+			"[Nepo:Raio.Falso]",
+			"[Nepo:Perfil.Mini:00000000000000000000000000000]",
 			"[Nepo:https://x]",
 			"a[Nepo:Fogo]",
 			"[Nepo:Fogo:🤍]",
@@ -233,8 +284,13 @@ mod tests {
 			last: 0xffee77,
 			badge: true,
 		};
-		let text = compose("Olá", Fx::Orbit, Some((look, 7)));
+		let speech = SpeechLook {
+			effect: Fx::Orbit,
+			style: SpeechStyle::Pixel,
+		};
+		let text = compose("Olá", speech, Some((look, 7)));
 		let binding = display_commitment(Id(42), 7);
+		assert_eq!(decoded(&text, Id(42), &binding).unwrap().speech, speech);
 		assert_eq!(
 			decoded(&text, Id(42), &binding).unwrap().profile,
 			Some(look)

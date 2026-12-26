@@ -11,6 +11,37 @@ pub enum SpeechEffect {
 	Hearts,
 }
 
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SpeechStyle {
+	Pixel,
+	#[default]
+	Hd,
+	Minimal,
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpeechLook {
+	pub effect: SpeechEffect,
+	pub style: SpeechStyle,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Quality {
+	#[default]
+	Economy,
+	Balanced,
+	Ultra,
+}
+
+/// Instantaneous, normalized levels only. No audio data is serialized.
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+pub struct Spectrum {
+	pub sub: f32,
+	pub bass: f32,
+	pub mid: f32,
+	pub high: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ProfileLook {
 	pub first: u32,
@@ -18,6 +49,7 @@ pub struct ProfileLook {
 	pub badge: bool,
 }
 
+pub const OVERLAY_SCALE: std::ops::RangeInclusive<u16> = 75..=200;
 pub const OVERLAY_OPACITY: std::ops::RangeInclusive<u8> = 40..=100;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -100,6 +132,16 @@ pub struct Preferences {
 	pub battery_indicator: bool,
 	/// Local game overlay. Independent of sharing game activity with Discord.
 	pub game_overlay: bool,
+	pub pulse_equalizer: bool,
+	pub pulse_particles: bool,
+	pub pulse_ripples: bool,
+	pub pulse_waves: bool,
+	pub pulse_cover: bool,
+	pub pulse_background: bool,
+	pub pulse_system_audio: bool,
+	pub ultra: bool,
+	pub overlay_scale: u16,
+	pub speech_style: SpeechStyle,
 	pub speech_effect: SpeechEffect,
 	pub show_speech_effects: bool,
 	pub show_shared_profiles: bool,
@@ -132,6 +174,16 @@ impl Default for Preferences {
 			local_apps: true,
 			battery_indicator: true,
 			game_overlay: false,
+			pulse_equalizer: true,
+			pulse_particles: true,
+			pulse_ripples: true,
+			pulse_waves: true,
+			pulse_cover: true,
+			pulse_background: true,
+			pulse_system_audio: false,
+			ultra: false,
+			overlay_scale: 125,
+			speech_style: SpeechStyle::Hd,
 			speech_effect: SpeechEffect::Off,
 			show_speech_effects: true,
 			show_shared_profiles: true,
@@ -158,6 +210,34 @@ impl Default for Preferences {
 	}
 }
 impl Preferences {
+	pub fn pulse_enabled(self) -> bool {
+		self.pulse_background
+			|| self.pulse_cover
+			|| self.pulse_waves
+			|| self.pulse_ripples
+			|| self.pulse_particles
+			|| self.pulse_equalizer
+	}
+	/// Preserve the existing economy flag when loading a pre-0.3.7 settings file.
+	pub fn quality(self) -> Quality {
+		if self.economy {
+			Quality::Economy
+		} else if self.ultra {
+			Quality::Ultra
+		} else {
+			Quality::Balanced
+		}
+	}
+	pub fn set_quality(&mut self, quality: Quality) {
+		self.economy = quality == Quality::Economy;
+		self.ultra = quality == Quality::Ultra;
+	}
+	pub fn speech_look(self) -> SpeechLook {
+		SpeechLook {
+			effect: self.speech_effect,
+			style: self.speech_style,
+		}
+	}
 	pub fn profile_look(self) -> Option<ProfileLook> {
 		let [first, last] = match self.personal_style {
 			1 => [0x9765ff, 0xff5eae],
@@ -180,6 +260,7 @@ impl Preferences {
 		self.personal_style <= 7
 			&& self.personal_colors.iter().all(|color| *color <= 0xffffff)
 			&& matches!(self.personal_size, 48 | 80 | 128)
+			&& OVERLAY_SCALE.contains(&self.overlay_scale)
 			&& OVERLAY_OPACITY.contains(&self.overlay_opacity)
 			&& (1..=15).contains(&self.stop_seconds)
 			&& self.intensity <= 100

@@ -1,5 +1,8 @@
 //! Owner-only playback preview from Windows media controls. Never use a
 //! window title, the existence of a process or a browser session as playback.
+mod analysis;
+mod loopback;
+use model::studio::{Preferences, Quality, Spectrum};
 use std::time::{Duration, Instant};
 use windows::{
 	Media::Control::{
@@ -177,10 +180,15 @@ async fn song() -> Option<(Song, Properties)> {
 	Some((id, properties))
 }
 
-// Query the per-application scalar peak on render devices only. There is no
-// loopback stream, microphone, sample buffer, or fallback to the entire mix.
+// Match the SMTC player with its active render session. Keep a scalar meter
+// as a fallback on builds without per-process loopback.
+struct Meter {
+	pid: u32,
+	value: Option<IAudioMeterInformation>,
+}
+
 #[allow(unsafe_code)]
-fn meters(fast: bool) -> Vec<IAudioMeterInformation> {
+fn meters(fast: bool) -> Vec<Meter> {
 	use windows::{
 		Win32::{
 			Media::Audio::{
@@ -236,10 +244,11 @@ fn meters(fast: bool) -> Vec<IAudioMeterInformation> {
 				let Some(path) = crate::processes::image_path(pid) else {
 					continue;
 				};
-				if matches_player(fast, &path)
-					&& let Ok(meter) = session.cast::<IAudioMeterInformation>()
-				{
-					meters.push(meter);
+				if matches_player(fast, &path) {
+					meters.push(Meter {
+						pid,
+						value: session.cast::<IAudioMeterInformation>().ok(),
+					});
 					if meters.len() == 8 {
 						return meters;
 					}
@@ -259,34 +268,68 @@ fn matches_player(fast: bool, path: &str) -> bool {
 }
 
 #[allow(unsafe_code)]
-fn peak(meters: &[IAudioMeterInformation]) -> f32 {
-	meters
-		.iter()
-		.filter_map(|meter| {
-			// SAFETY: GetPeakValue only reads a scalar from this thread's live COM object.
-			unsafe { meter.GetPeakValue() }
-				.ok()
-				.filter(|x| x.is_finite())
+fn peak(meters: &[Meter], previous: Option<u32>) -> (Option<u32>, f32) {
+	let mut result = (None, 0.);
+	for meter in meters {
+		let level = meter
+			.value
+			.as_ref()
+			.and_then(|value| {
+				// SAFETY: this thread owns the live COM interface and reads a scalar.
+				unsafe { value.GetPeakValue() }.ok()
+			})
+			.filter(|x| x.is_finite())
+			.unwrap_or_default()
+			.clamp(0., 1.);
+		if result.0.is_none()
+			|| level > result.1
+			|| (level == result.1 && previous == Some(meter.pid))
+		{
+			result = (Some(meter.pid), level);
+		}
+	}
+	result
+}
+
+fn source(p: Preferences, fast: Option<bool>, pid: Option<u32>) -> Option<loopback::Source> {
+	if p.pulse_system_audio {
+		Some(loopback::Source::System)
+	} else if p.local_apps {
+		Some(loopback::Source::Player {
+			pid: pid.filter(|id| *id != 0)?,
+			fast: fast?,
 		})
-		.fold(0.0_f32, f32::max)
-		.min(1.0)
+	} else {
+		None
+	}
 }
 
 /// Run only on a dedicated Tokio blocking worker while the music theme is
 /// visible. None means stopped, empty bytes mean playing without artwork.
 /// Session/thumbnail queries are separate from the inexpensive meter samples.
 pub fn monitor_music(
+	p: Preferences,
 	mut running: impl FnMut() -> bool,
 	mut cover: impl FnMut(Option<Vec<u8>>),
-	mut level: impl FnMut(f32),
+	mut level: impl FnMut(f32, Option<Spectrum>),
 ) {
+	if !(p.local_apps || p.pulse_system_audio) || !p.pulse_enabled() {
+		return;
+	}
 	let (Some(_apartment), Ok(runtime)) =
 		(Apartment::enter(), tokio::runtime::Handle::try_current())
 	else {
 		cover(None);
-		level(0.);
+		level(0., None);
 		return;
 	};
+	let mut monitor = loopback::Monitor::default();
+	let mut pid = None;
+	let interval = Duration::from_millis(match p.quality() {
+		Quality::Economy => 50,
+		Quality::Balanced => 33,
+		Quality::Ultra => 24,
+	});
 	let mut previous: Option<Song> = None;
 	let mut retry_art = false;
 	let mut active = Vec::new();
@@ -294,7 +337,7 @@ pub fn monitor_music(
 	let mut renew_meters = next;
 	let mut heard_audio = false;
 	while running() {
-		if Instant::now() >= next {
+		if p.local_apps && Instant::now() >= next {
 			let current = runtime.block_on(async {
 				tokio::time::timeout(Duration::from_secs(2), song())
 					.await
@@ -326,7 +369,9 @@ pub fn monitor_music(
 					}
 					// Reuse live session controls. Refresh after silence so a device
 					// switch (e.g. connecting a headset) is picked up promptly.
-					if changed || !heard_audio || Instant::now() >= renew_meters {
+					if !p.pulse_system_audio
+						&& (changed || !heard_audio || Instant::now() >= renew_meters)
+					{
 						active = meters(id.fast);
 						renew_meters = Instant::now() + Duration::from_secs(15);
 					}
@@ -336,7 +381,7 @@ pub fn monitor_music(
 				None => {
 					if previous.take().is_some() {
 						cover(None);
-						level(0.);
+						level(0., None);
 					}
 					active.clear();
 					retry_art = false;
@@ -344,16 +389,28 @@ pub fn monitor_music(
 			}
 			next = Instant::now() + Duration::from_secs(2);
 		}
-		if previous.is_some() {
-			let value = peak(&active);
-			heard_audio |= value > 0.0;
-			level(value);
+		let (matched, scalar) = peak(&active, pid);
+		pid = matched;
+		let selected = source(p, previous.as_ref().map(|song| song.fast), pid);
+		let signal = monitor.sample(selected);
+		if !running() {
+			break;
 		}
-		std::thread::sleep(Duration::from_millis(if active.is_empty() {
-			200
+		let (value, bands) = match signal {
+			// Some players expose meters but supply no PCM. Preserve the
+			// classic response instead of inferring fake frequency bands.
+			Some((value, bands)) if value > 0. || scalar == 0. => (value, Some(bands)),
+			_ => (scalar, None),
+		};
+		heard_audio |= value > 0.;
+		level(value, bands);
+		std::thread::sleep(if signal.is_some() {
+			interval
+		} else if selected.is_some() {
+			Duration::from_millis(60)
 		} else {
-			60
-		}));
+			Duration::from_millis(200)
+		});
 	}
 }
 
@@ -397,7 +454,34 @@ mod tests {
 		assert!(!matches_player(true, r"C:\Apps\Spotify.exe"));
 		assert!(!matches_player(false, r"C:\Apps\Spotifast.exe"));
 		assert!(!matches_player(false, "firefox.exe"));
-		assert_eq!(peak(&[]), 0.0);
+		assert_eq!(peak(&[], None), (None, 0.0));
+	}
+	#[test]
+	fn system_mix_requires_explicit_opt_in_and_silence_keeps_player_identity() {
+		let mut p = Preferences::default();
+		assert_eq!(source(p, None, None), None);
+		assert_eq!(source(p, Some(false), None), None);
+		assert_eq!(source(p, None, Some(5)), None);
+		assert_eq!(source(p, Some(true), Some(0)), None);
+		assert_eq!(
+			source(p, Some(true), Some(7)),
+			Some(loopback::Source::Player { pid: 7, fast: true })
+		);
+		let quiet = [
+			Meter {
+				pid: 1,
+				value: None,
+			},
+			Meter {
+				pid: 7,
+				value: None,
+			},
+		];
+		assert_eq!(peak(&quiet, Some(7)), (Some(7), 0.));
+		p.local_apps = false;
+		assert_eq!(source(p, Some(true), Some(7)), None);
+		p.pulse_system_audio = true;
+		assert_eq!(source(p, None, None), Some(loopback::Source::System));
 	}
 	#[test]
 	fn rejects_empty_and_oversize_artwork_before_allocation() {

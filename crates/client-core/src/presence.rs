@@ -1135,7 +1135,19 @@ mod tests {
 		prefs.show_speech_effects = false;
 		assert_eq!(state.speech_effect(peer, &prefs), Fx::Off);
 		prefs.show_speech_effects = true;
-		state.direct_presences[0].custom_status = Some("[Nepo:Amor]".into());
+		state.direct_presences[0].custom_status = Some("[Nepo:Amor.Pixel]".into());
+		assert_eq!(
+			state.speech_look(peer, &prefs).style,
+			model::studio::SpeechStyle::Pixel
+		);
+		prefs.high_contrast = true;
+		assert_eq!(state.speech_effect(peer, &prefs), Fx::Off);
+		prefs.high_contrast = false;
+		state.direct_presences[0].custom_status = Some("[Nepo:Amor.Mini]".into());
+		assert_eq!(
+			state.speech_look(peer, &prefs).style,
+			model::studio::SpeechStyle::Minimal
+		);
 		assert_eq!(state.speech_effect(peer, &prefs), Fx::Hearts);
 		state.direct_presences[0].status = Some("offline".into());
 		assert_eq!(state.speech_effect(peer, &prefs), Fx::Off);

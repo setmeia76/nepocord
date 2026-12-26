@@ -2,10 +2,17 @@
 use crate::{MessagingUi, design, i18n::translate as tr};
 use model::{
 	notification_preferences::Sound,
-	studio::{Filter, Motion, OVERLAY_OPACITY, OverlayCorner, Pad, SoundPack},
+	studio::{
+		Filter, Motion, OVERLAY_OPACITY, OVERLAY_SCALE, OverlayCorner, Pad, Preferences, Quality,
+		SoundPack,
+	},
 };
 
-fn choices<T: Copy + PartialEq>(ui: &mut egui::Ui, selected: &mut T, options: &[(T, &str)]) {
+pub(super) fn choices<T: Copy + PartialEq>(
+	ui: &mut egui::Ui,
+	selected: &mut T,
+	options: &[(T, &str)],
+) {
 	ui.horizontal_wrapped(|ui| {
 		ui.spacing_mut().item_spacing = egui::vec2(6., 6.);
 		for &(value, key) in options {
@@ -27,6 +34,58 @@ fn choices<T: Copy + PartialEq>(ui: &mut egui::Ui, selected: &mut T, options: &[
 	});
 }
 
+pub(super) fn quality_controls(ui: &mut egui::Ui, p: &mut Preferences) {
+	design::label(ui, "studio-quality");
+	let mut q = p.quality();
+	choices(
+		ui,
+		&mut q,
+		&[
+			(Quality::Economy, "studio-eco"),
+			(Quality::Balanced, "studio-balanced"),
+			(Quality::Ultra, "studio-ultra"),
+		],
+	);
+	if q != p.quality() {
+		p.set_quality(q);
+	}
+	design::hint(ui, "studio-quality-help");
+}
+
+fn pulse_controls(ui: &mut egui::Ui, p: &mut Preferences) {
+	design::card_divider(ui);
+	design::label(ui, "pulse-source");
+	design::switch(
+		ui,
+		"pulse-system",
+		Some("pulse-system-help"),
+		&mut p.pulse_system_audio,
+	);
+	design::hint(ui, "studio-pulse-help");
+	if !p.pulse_enabled() || p.reduce_motion || p.high_contrast || p.intensity == 0 {
+		design::hint(ui, "pulse-idle");
+	} else if !p.local_apps && !p.pulse_system_audio {
+		design::hint(ui, "pulse-detect");
+	} else if crate::design::music_spectrum_active() {
+		design::hint(ui, "pulse-active");
+	} else if !p.pulse_system_audio {
+		design::hint(ui, "pulse-fallback");
+	} else {
+		design::hint(ui, "pulse-wait");
+	}
+	design::card_divider(ui);
+	design::label(ui, "pulse-layers");
+	for (key, value) in [
+		("pulse-background", &mut p.pulse_background),
+		("pulse-cover", &mut p.pulse_cover),
+		("pulse-ripples", &mut p.pulse_ripples),
+		("pulse-waves", &mut p.pulse_waves),
+		("pulse-particles", &mut p.pulse_particles),
+		("pulse-equalizer", &mut p.pulse_equalizer),
+	] {
+		design::switch(ui, key, None, value);
+	}
+}
 impl MessagingUi {
 	fn import_buttons(&mut self, ui: &mut egui::Ui, slot: usize) {
 		let clip = model::studio::audio(slot);
@@ -91,6 +150,14 @@ impl MessagingUi {
 			ui.add_space(8.);
 			design::slider_row(
 				ui,
+				"game-overlay-scale",
+				None,
+				&mut p.overlay_scale,
+				OVERLAY_SCALE,
+				"%",
+			);
+			design::slider_row(
+				ui,
 				"game-overlay-opacity",
 				None,
 				&mut p.overlay_opacity,
@@ -133,15 +200,10 @@ impl MessagingUi {
 				if !p.motion.is_clip() {
 					design::slider_row(ui, "studio-cycle", None, &mut p.period, 4..=60, " s");
 				}
-				design::switch(
-					ui,
-					"studio-economy",
-					Some("studio-economy-help"),
-					&mut p.economy,
-				);
+				quality_controls(ui, p);
 			}
 			if p.motion == Motion::Pulse {
-				design::hint(ui, "studio-pulse-help");
+				pulse_controls(ui, p);
 			}
 			if p.motion == Motion::Dio {
 				design::switch(ui, "dio-random", Some("dio-odds"), &mut p.time_stop);
@@ -540,6 +602,25 @@ mod tests {
 			output.drop_without_applying_deltas();
 		}
 		commands
+	}
+
+	#[test]
+	fn speech_and_quality_choices_never_publish_or_enable_system_capture() {
+		let ctx = egui::Context::default();
+		design::apply(&ctx);
+		let mut view = MessagingUi::default();
+		let state = test_support::demo_state();
+		view.studio.speech_effect = model::studio::SpeechEffect::Fire;
+		click_label(&ctx, 360., &tr("speech-pixel"), |ui| {
+			view.speech_controls(ui, &state)
+		});
+		assert_eq!(view.studio.speech_style, model::studio::SpeechStyle::Pixel);
+		click_label(&ctx, 360., &tr("studio-ultra"), |ui| {
+			quality_controls(ui, &mut view.studio)
+		});
+		assert_eq!(view.studio.quality(), Quality::Ultra);
+		assert!(!view.studio.pulse_system_audio);
+		assert!(!view.own_presence_changed);
 	}
 
 	#[test]

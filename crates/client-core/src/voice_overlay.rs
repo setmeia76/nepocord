@@ -12,6 +12,7 @@ pub struct Row {
 	/// A bounded 40 x 40 unpremultiplied sRGB thumbnail, populated by desktop.
 	pub avatar: Option<std::sync::Arc<[u8]>>,
 	pub effect: model::studio::SpeechEffect,
+	pub style: model::studio::SpeechStyle,
 	pub speaking: bool,
 	pub muted: bool,
 	pub deafened: bool,
@@ -69,6 +70,7 @@ pub fn roster_with_mutes(
 			name: String::new(),
 			avatar: None,
 			effect: Default::default(),
+			style: Default::default(),
 			speaking,
 			muted,
 			deafened,

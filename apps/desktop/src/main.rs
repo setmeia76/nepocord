@@ -3581,6 +3581,8 @@ impl Desktop {
 			settings.overlay_opacity,
 			&ui.registered_games,
 			running.as_ref().and_then(|current| current.as_ref()),
+			settings.overlay_scale,
+			settings.quality(),
 		);
 	}
 

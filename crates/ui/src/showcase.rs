@@ -1,7 +1,10 @@
 //! Personal choices stay local until the user explicitly publishes a status.
 use crate::{MessagingUi, design};
 use client_core::{State, auth::AuthState, showcase::without_tag};
-use model::{OwnPresence, PresenceStatus, studio::SpeechEffect as Fx};
+use model::{
+	OwnPresence, PresenceStatus,
+	studio::{Quality, SpeechEffect as Fx, SpeechLook, SpeechStyle},
+};
 
 fn fits(status: &str) -> bool {
 	status.encode_utf16().count() <= 128
@@ -35,6 +38,17 @@ impl MessagingUi {
 					}
 				}
 			});
+			ui.add_space(8.);
+			design::label(ui, "speech-style");
+			crate::studio::choices(
+				ui,
+				&mut self.studio.speech_style,
+				&[
+					(SpeechStyle::Pixel, "speech-pixel"),
+					(SpeechStyle::Hd, "speech-hd"),
+					(SpeechStyle::Minimal, "speech-minimal"),
+				],
+			);
 			if let Some(user) = state.user.as_ref() {
 				ui.add_space(6.);
 				ui.horizontal(|ui| {
@@ -54,7 +68,12 @@ impl MessagingUi {
 							egui::Stroke::new(2., design::palette(ui).positive),
 						);
 					} else {
-						speak_art(ui, avatar.rect, effect, self.studio.economy);
+						speak_art(
+							ui,
+							avatar.rect,
+							self.studio.speech_look(),
+							self.studio.quality(),
+						);
 					}
 					ui.add_space(5.);
 					design::label(ui, "Prévia ao falar");
@@ -85,6 +104,8 @@ impl MessagingUi {
 				);
 			}
 			self.share_controls(ui, state, false);
+			design::card_divider(ui);
+			crate::studio::quality_controls(ui, &mut self.studio);
 		});
 		ui.add_space(24.);
 	}
@@ -103,7 +124,7 @@ impl MessagingUi {
 		} else {
 			None
 		};
-		let next = state.showcase_preview(old, self.studio.speech_effect, profile);
+		let next = state.styled_preview(old, self.studio.speech_look(), profile);
 		let chosen = next != base;
 		if !chosen && !marked {
 			return;
@@ -178,16 +199,30 @@ impl MessagingUi {
 
 // A few small primitives around the rim of an already visible avatar. The
 // overlay has its own native renderer so there is no texture upload here.
-pub(super) fn speak_art(ui: &egui::Ui, rect: egui::Rect, effect: Fx, economy: bool) {
+pub(super) fn speak_art(ui: &egui::Ui, rect: egui::Rect, look: SpeechLook, quality: Quality) {
 	use egui::{Color32 as C, Shape, Stroke, vec2};
 	use std::f32::consts::TAU;
-	if effect == Fx::Off || !ui.is_rect_visible(rect) {
+	let SpeechLook { effect, style } = look;
+	if effect == Fx::Off
+		|| !ui.is_rect_visible(rect)
+		|| ui.input(|i| {
+			i.viewport().minimized == Some(true) || i.viewport().visible() == Some(false)
+		}) {
 		return;
 	}
 	let center = rect.center();
 	let radius = rect.width().min(rect.height()) * 0.5;
 	let s = (radius * 0.16).clamp(2., 6.);
-	let step = if economy { 100 } else { 70 };
+	let step = match quality {
+		Quality::Economy => 100,
+		Quality::Balanced => 66,
+		Quality::Ultra => 40,
+	};
+	let step = if style == SpeechStyle::Pixel {
+		step.max(80)
+	} else {
+		step
+	};
 	ui.ctx()
 		.request_repaint_after(std::time::Duration::from_millis(step));
 	let t = ui.input(|i| (i.time % 60.) as f32);
@@ -201,6 +236,31 @@ pub(super) fn speak_art(ui: &egui::Ui, rect: egui::Rect, effect: Fx, economy: bo
 		Fx::Hearts => C::from_rgb(255, 111, 168),
 		Fx::Off => return,
 	};
+	if style == SpeechStyle::Minimal {
+		p.circle_stroke(center, radius - 0.8, Stroke::new(1.5, tint));
+		for n in [0., 0.5] {
+			let arc = (0..=12)
+				.map(|i| radial(phase * 1.45 + n * TAU + i as f32 * 0.075, radius + 1.5))
+				.collect();
+			p.add(Shape::line(arc, Stroke::new(1.3, tint)));
+		}
+		return;
+	}
+	if style == SpeechStyle::Pixel {
+		pixel_sprites(ui, center, radius, effect, tint, phase);
+		return;
+	}
+	let glow = if quality == Quality::Ultra { 3 } else { 1 };
+	for i in 1..=glow {
+		p.circle_stroke(
+			center,
+			radius + s * 0.2,
+			Stroke::new(
+				s * (1.1 + i as f32 * 0.5),
+				tint.gamma_multiply(0.16 / i as f32),
+			),
+		);
+	}
 	p.circle_stroke(center, radius - 0.7, Stroke::new(1.7, tint));
 	match effect {
 		Fx::Fire => {
@@ -277,6 +337,103 @@ pub(super) fn speak_art(ui: &egui::Ui, rect: egui::Rect, effect: Fx, economy: bo
 		}
 		Fx::Off => {}
 	}
+}
+
+// Snap only the decoration to physical pixels. Neither the avatar nor the
+// name is resampled. One mesh contains the stepped ring and all sprites.
+fn pixel_sprites(
+	ui: &egui::Ui,
+	center: egui::Pos2,
+	radius: f32,
+	fx: Fx,
+	tint: egui::Color32,
+	t: f32,
+) {
+	use egui::{Color32 as C, Mesh, Rect, Vec2, pos2};
+	use std::f32::consts::TAU;
+	let pp = ui.ctx().pixels_per_point();
+	let unit = (radius / 13. * pp).round().clamp(1., 6. * pp) / pp;
+	let pos = pos2((center.x * pp).round() / pp, (center.y * pp).round() / pp);
+	let r = ((radius - 0.6) / unit).round() as i32;
+	let mut mesh = Mesh::default();
+	let mut square = |x: i32, y: i32, c: C| {
+		mesh.add_colored_rect(
+			Rect::from_min_size(
+				pos + egui::vec2(x as f32 * unit, y as f32 * unit),
+				Vec2::splat(unit),
+			),
+			c,
+		)
+	};
+	let dim = tint.gamma_multiply(0.8);
+	// Symmetric midpoint circle, centered at the intersection of four pixels.
+	for j in 0..r {
+		let k = ((r * r - j * j) as f32).sqrt().round() as i32;
+		if k < j {
+			break;
+		}
+		for (x, y) in [(j, k), (k, j)] {
+			for u in [x, -x - 1] {
+				for v in [y, -y - 1] {
+					square(u, v, dim);
+				}
+			}
+		}
+	}
+	let frame = (t * 9.) as i32;
+	let (sprite, count, highlight) = match fx {
+		Fx::Fire => (
+			[0b00100, 0b00110, 0b10110, 0b11111, 0b11111, 0b01110],
+			5,
+			C::from_rgb(255, 236, 118),
+		),
+		Fx::Electric => (
+			[0b00111, 0b01110, 0b11111, 0b00110, 0b01100, 0b01000],
+			3,
+			C::from_rgb(222, 253, 255),
+		),
+		Fx::Hearts => (
+			[0b01010, 0b11111, 0b11111, 0b01110, 0b00100, 0],
+			3,
+			C::from_rgb(255, 221, 241),
+		),
+		Fx::Orbit => (
+			[0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0],
+			3,
+			C::WHITE,
+		),
+		Fx::Off => return,
+	};
+	for n in 0..count {
+		let a = if fx == Fx::Fire {
+			TAU * (0.57 + n as f32 * 0.09)
+		} else {
+			n as f32 * TAU / count as f32
+				+ frame as f32 * if fx == Fx::Electric { 0.11 } else { 0.16 }
+		};
+		let distance = r + if fx == Fx::Fire {
+			(frame + n * 2) % 3
+		} else {
+			0
+		};
+		let x0 = (distance as f32 * a.cos()).round() as i32 - 2;
+		let y0 = (distance as f32 * a.sin()).round() as i32 - 3;
+		for (y, mask) in sprite.iter().enumerate() {
+			for x in 0..5 {
+				if mask & (16 >> x) == 0 {
+					continue;
+				}
+				let lit = match fx {
+					Fx::Fire => y >= 4 && (1..=3).contains(&x),
+					Fx::Electric => x == 2 || y == 2,
+					Fx::Hearts => x == 1 && y == 1,
+					_ => x == 2 && y == 2,
+				};
+				square(x0 + x, y0 + y as i32, if lit { highlight } else { tint });
+			}
+		}
+	}
+	ui.painter().add(egui::Shape::mesh(mesh));
 }
 
 #[cfg(test)]

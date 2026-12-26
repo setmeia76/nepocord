@@ -912,8 +912,8 @@ impl MessagingUi {
 					crate::showcase::speak_art(
 						&inner,
 						avatar.rect,
-						state.speech_effect(entry.participant.user, &self.studio),
-						self.studio.economy,
+						state.speech_look(entry.participant.user, &self.studio),
+						self.studio.quality(),
 					);
 				}
 				let locally_muted = self.voice_user_locally_muted(entry.participant.user);
@@ -3509,8 +3509,8 @@ impl MessagingUi {
 				crate::showcase::speak_art(
 					ui,
 					avatar.rect,
-					state.speech_effect(entry.participant.user, &self.studio),
-					self.studio.economy,
+					state.speech_look(entry.participant.user, &self.studio),
+					self.studio.quality(),
 				);
 			}
 			if !frameless {

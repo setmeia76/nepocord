@@ -81,7 +81,9 @@ impl Art {
 			.retain(|key, _| keys.iter().flatten().any(|k| k == key));
 		for (row, key) in roster.rows.iter_mut().zip(keys) {
 			if row.speaking {
-				row.effect = state.speech_effect(row.user, prefs);
+				let look = state.speech_look(row.user, prefs);
+				row.effect = look.effect;
+				row.style = look.style;
 			}
 			let Some(key) = key else {
 				continue;

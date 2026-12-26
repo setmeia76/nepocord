@@ -2530,13 +2530,37 @@ mod tests {
 	}
 	#[test]
 	fn overlay_is_opt_in_and_round_trips_without_changing_legacy_preferences() {
-		use model::studio::{Motion, OverlayCorner};
+		use model::studio::{Motion, OverlayCorner, Quality, SpeechStyle};
 		let store = LocalStore::initialize(Connection::open_in_memory().unwrap()).unwrap();
 		let mut prefs: AppPreferences =
 			serde_json::from_str(r#"{"studio":{"motion":"Pulse","battery_indicator":false}}"#)
 				.unwrap();
 		assert!(!prefs.studio.game_overlay);
 		assert_eq!(prefs.studio.overlay_opacity, 90);
+		assert_eq!(prefs.studio.overlay_scale, 125);
+		assert_eq!(prefs.studio.speech_style, SpeechStyle::Hd);
+		assert!(!prefs.studio.pulse_system_audio);
+		assert!(prefs.studio.pulse_enabled());
+		assert_eq!(prefs.studio.quality(), Quality::Economy);
+		for (scale, style, quality) in [
+			(75, SpeechStyle::Pixel, Quality::Balanced),
+			(200, SpeechStyle::Minimal, Quality::Ultra),
+		] {
+			prefs.studio.overlay_scale = scale;
+			prefs.studio.speech_style = style;
+			prefs.studio.pulse_particles = false;
+			prefs.studio.set_quality(quality);
+			store.save_app_preferences(&prefs).unwrap();
+			let restored = store.app_preferences().unwrap().studio;
+			assert_eq!(restored, prefs.studio);
+			assert_eq!(restored.quality(), quality);
+		}
+		for invalid in [74, 201] {
+			prefs.studio.overlay_scale = invalid;
+			assert!(store.save_app_preferences(&prefs).is_err());
+			assert_eq!(store.app_preferences().unwrap().studio.overlay_scale, 200);
+		}
+		prefs.studio.overlay_scale = 125;
 		assert_eq!(prefs.studio.overlay_corner, OverlayCorner::TopLeft);
 		assert!(!prefs.studio.overlay_speakers_only);
 		assert_eq!(prefs.studio.motion, Motion::Pulse);

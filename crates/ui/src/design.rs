@@ -987,7 +987,9 @@ fn resolved_colors(dark: bool, variant: Variant) -> Palette {
 		customize(palette, primary_color())
 	}
 }
-pub use crate::ambience::{album_palette, frozen, set_backdrop_media, set_music_backdrop};
+pub use crate::ambience::{
+	album_palette, frozen, music_spectrum_active, set_backdrop_media, set_music_backdrop,
+};
 /// Resolve accessibility after any guild override. Never overwrite a saved theme.
 pub fn animate(ctx: &egui::Context, mut p: model::studio::Preferences) {
 	let next = (p.high_contrast, p.reduce_motion);
