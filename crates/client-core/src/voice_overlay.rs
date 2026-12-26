@@ -9,6 +9,9 @@ pub const MAX_ROWS: usize = 8;
 pub struct Row {
 	pub user: Id,
 	pub name: String,
+	/// A bounded 40 x 40 unpremultiplied sRGB thumbnail, populated by desktop.
+	pub avatar: Option<std::sync::Arc<[u8]>>,
+	pub effect: model::studio::SpeechEffect,
 	pub speaking: bool,
 	pub muted: bool,
 	pub deafened: bool,
@@ -64,6 +67,8 @@ pub fn roster_with_mutes(
 		let row = Row {
 			user,
 			name: String::new(),
+			avatar: None,
+			effect: Default::default(),
 			speaking,
 			muted,
 			deafened,
@@ -107,18 +112,18 @@ pub fn roster_with_mutes(
 		.rows
 		.sort_unstable_by_key(|r| (r.user != me.id, r.user));
 	for (index, row) in result.rows.iter_mut().enumerate() {
-		let name = display_name(state, channel, me, row.user);
+		let name = identity(state, channel, me, row.user).map(|(_, name)| name);
 		row.name = clean_name(name.unwrap_or(""), index);
 	}
 	result
 }
 
-fn display_name<'a>(
+fn identity<'a>(
 	state: &'a State,
 	channel: &'a Channel,
 	me: &'a User,
 	id: Id,
-) -> Option<&'a str> {
+) -> Option<(&'a User, &'a str)> {
 	if let Some(guild) = channel.guild {
 		let member = state
 			.voice
@@ -138,24 +143,32 @@ fn display_name<'a>(
 				})
 			});
 		if let Some(m) = member {
-			return Some(
+			return Some((
+				&m.user,
 				m.nick
 					.as_deref()
 					.filter(|nick| !nick.trim().is_empty())
 					.unwrap_or(&m.user.name),
-			);
+			));
 		}
 	}
 	if id == me.id {
-		Some(&me.name)
+		Some((me, &me.name))
 	} else {
 		channel
 			.recipients
 			.iter()
 			.find(|u| u.id == id)
 			.or_else(|| state.friend(id))
-			.map(|u| u.name.as_str())
+			.map(|u| (u, u.name.as_str()))
 	}
+}
+
+pub fn avatar_key(state: &State, user: Id) -> Option<String> {
+	let call = state.voice.active.as_ref()?;
+	let channel = state.channel(call.channel)?;
+	let (peer, _) = identity(state, channel, state.user.as_ref()?, user)?;
+	Some(peer.avatar_key())
 }
 
 // Keep each label a single, short line. Strip embedded NULs and bidi

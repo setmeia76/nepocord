@@ -10,6 +10,7 @@ mod forwarding;
 mod personal;
 mod personal_card;
 mod role_names;
+mod showcase;
 pub use audio::{AudioCommand, AudioOrigin, AudioState, AudioUi};
 mod video;
 pub use video::{VideoCommand, VideoOrigin, VideoState, VideoUi};
@@ -5915,7 +5916,9 @@ impl MessagingUi {
 		#[cfg(feature = "demo")]
 		let cached = cached.filter(|_| !self.avatars.hold_demo_images);
 		self.dm_profile.calls_blocked = self.calls_unavailable(state);
-		self.dm_profile.personal_style = self.personal_style(state);
+		self.dm_profile.personal_look = self.personal_look(state);
+		self.dm_profile.show_shared_profiles =
+			self.studio.show_shared_profiles && !self.studio.high_contrast;
 		self.dm_profile.viewer_open = self.profile_image.is_some();
 		let mut action = None;
 		// The panel shares the conversation surface, so the card floats on the chat itself.
@@ -7907,7 +7910,9 @@ impl MessagingUi {
 			let anchor = self.profile.anchor_or_place(&ctx, user.id);
 			self.profile.ingest_opener_rect(&ctx);
 			self.profile.calls_blocked = self.calls_unavailable(state);
-			self.profile.personal_style = self.personal_style(state);
+			self.profile.personal_look = self.personal_look(state);
+			self.profile.show_shared_profiles =
+				self.studio.show_shared_profiles && !self.studio.high_contrast;
 			// The viewer and server tag popout open over the card and closing them returns here.
 			self.profile.viewer_open =
 				self.profile_image.is_some() || self.profile.guild_tag_open();

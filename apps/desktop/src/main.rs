@@ -45,6 +45,8 @@ mod notification_sounds;
 #[cfg(feature = "demo")]
 mod onboarding_demo;
 #[cfg(target_os = "windows")]
+mod overlay_art;
+#[cfg(target_os = "windows")]
 mod owner_preview;
 mod pointer;
 #[cfg(feature = "demo")]
@@ -1152,6 +1154,8 @@ type MonitorKey = (Option<egui::Rect>, Option<f32>, Option<egui::Vec2>, bool);
 #[cfg(target_os = "windows")]
 #[derive(Default)]
 struct OverlaySample {
+	art: overlay_art::Art,
+	settings: Option<model::studio::Preferences>,
 	call: Option<(model::Id, u64, std::time::Instant)>,
 	speakers: Vec<model::Id>,
 	flags: (bool, bool, usize),
@@ -3520,8 +3524,7 @@ impl Desktop {
 				&& matches!(call.phase, Phase::Connected | Phase::Waiting)
 		}) else {
 			self.game_overlay.stop();
-			self.overlay_sample.call = None;
-			self.overlay_sample.speakers.clear();
+			self.overlay_sample = Default::default();
 			return;
 		};
 		// Speaking and roster events already wake logic, including in the tray.
@@ -3537,24 +3540,33 @@ impl Desktop {
 			&& (call.channel, call.request) == (channel, request)
 			&& deadline > now
 			&& flags == sample.flags
+			&& sample.settings == Some(settings)
 			&& sample.speakers == ui.voice_speaking
 		{
 			return;
 		}
 		sample.flags = flags;
+		sample.settings = Some(settings);
 		sample.speakers.clone_from(&ui.voice_speaking);
 		sample.call = Some((
 			call.channel,
 			call.request,
 			now + std::time::Duration::from_millis(80),
 		));
-		let roster = client_core::voice_overlay::roster_with_mutes(
+		let mut roster = client_core::voice_overlay::roster_with_mutes(
 			&self.state,
 			&ui.voice_speaking,
 			settings.overlay_speakers_only,
 			ui.voice_user_mutes(),
 			ui.voice_muted || ui.voice_ptm_active,
 			ui.voice_deafened,
+		);
+		sample.art.decorate(
+			&self.state,
+			&mut roster,
+			&settings,
+			self.avatars.as_ref(),
+			now,
 		);
 		// An existing scan is optional. Never enable activity sharing or open
 		// an RPC endpoint in order to draw this local window.
@@ -5696,6 +5708,15 @@ impl Desktop {
 						self.messaging.cancel_avatar_request(&result.key);
 					}
 					continue;
+				}
+				#[cfg(target_os = "windows")]
+				if self
+					.overlay_sample
+					.art
+					.accept(&result.key, result.image.as_ref())
+				{
+					self.overlay_sample.call = None;
+					ctx.request_repaint();
 				}
 				self.messaging
 					.accept_avatar(ctx, result.key.clone(), result.image);

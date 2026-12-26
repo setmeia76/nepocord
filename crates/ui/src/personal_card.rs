@@ -13,7 +13,11 @@ use skrifa::{
 const WIDTH: u32 = 960;
 const HEIGHT: u32 = 360;
 
-pub(crate) fn controls(ui: &mut egui::Ui, state: &client_core::State, style: u8) {
+pub(crate) fn controls(
+	ui: &mut egui::Ui,
+	state: &client_core::State,
+	style: model::studio::ProfileLook,
+) {
 	let Some(user) = state.user.as_ref() else {
 		return;
 	};
@@ -131,12 +135,9 @@ fn star(x: f32, y: f32, r: f32) -> Option<Path> {
 	p.finish()
 }
 
-fn render(name: &str, style: u8) -> Option<egui::ColorImage> {
-	let (base, first, last) = match style {
-		2 => (0x101b44, 0x4785ff, 0x22e1e8),
-		3 => (0x381528, 0xff7538, 0xffca46),
-		_ => (0x241344, 0x9765ff, 0xff5eae),
-	};
+fn render(name: &str, style: model::studio::ProfileLook) -> Option<egui::ColorImage> {
+	let (first, last) = (style.first, style.last);
+	let base = ((first >> 2) & 0x3f3f3f) | 0x100e20;
 	let mut canvas = Pixmap::new(WIDTH, HEIGHT)?;
 	let background = Paint {
 		shader: LinearGradient::new(
@@ -221,9 +222,19 @@ fn render(name: &str, style: u8) -> Option<egui::ColorImage> {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
 	#[test]
 	fn card_uses_only_display_text_and_selected_palette() {
+		let render = |text: &str, personal_style| {
+			super::render(
+				text,
+				model::studio::Preferences {
+					personal_style,
+					..Default::default()
+				}
+				.profile_look()
+				.unwrap(),
+			)
+		};
 		let art = render("Lúcia", 1).unwrap();
 		assert_eq!(art.resolution(), [960, 360]);
 		assert!(art.pixels().iter().all(|p| p.a() == 255));

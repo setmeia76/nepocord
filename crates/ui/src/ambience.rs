@@ -1,7 +1,9 @@
 //! Native backdrops. Animation advances only in focus. The dial follows local wall time.
 mod pulse;
+mod scenes;
 use egui::{Color32, Context, Mesh, Rect, Stroke, pos2, vec2};
 use model::studio::{Motion, Preferences};
+pub use pulse::album_palette;
 use std::cell::Cell;
 use std::f32::consts::{FRAC_PI_2, TAU};
 #[derive(Clone, Copy, Default)]
@@ -17,6 +19,7 @@ struct Frame {
 	wall_key: Option<i64>,
 	dial: f32,
 	economy: bool,
+	pulse: pulse::Response,
 }
 thread_local! {static CURRENT:Cell<Frame> = Cell::new(Frame::default());}
 pub(super) fn enabled() -> bool {
@@ -100,6 +103,12 @@ impl Frame {
 				self.stop_until = Some(time + f64::from(p.stop_seconds.clamp(1, 15)));
 				self.manual = preview;
 				return;
+			}
+		}
+		if self.mode == Motion::Pulse {
+			let media = MEDIA.get();
+			if media.motion == Motion::Pulse {
+				self.pulse.tick(media.colors, media.level, dt as f32);
 			}
 		}
 		self.playing += dt;
@@ -333,12 +342,13 @@ pub(super) fn reveal(p: &mut crate::design::Palette) {
 	}
 }
 
-// Only identifiers cross into the UI. The desktop owns the single GPU texture.
+// The desktop owns the single GPU texture. No cover pixels or audio samples are retained here.
 #[derive(Clone, Copy, Default)]
 struct Media {
 	motion: Motion,
 	texture: Option<(egui::TextureId, egui::Vec2)>,
 	level: f32,
+	colors: Option<[Color32; 2]>,
 }
 thread_local! {static MEDIA: Cell<Media> = Cell::new(Media::default());}
 
@@ -347,7 +357,46 @@ pub fn set_backdrop_media(motion: Motion, texture: Option<&egui::TextureHandle>,
 		motion,
 		texture: texture.map(|t| (t.id(), t.resolution_vec2())),
 		level: level.clamp(0., 1.),
+		colors: None,
 	});
+}
+
+pub fn set_music_backdrop(
+	texture: Option<&egui::TextureHandle>,
+	level: f32,
+	colors: Option<[Color32; 2]>,
+) {
+	MEDIA.set(Media {
+		motion: Motion::Pulse,
+		texture: texture.map(|t| (t.id(), t.resolution_vec2())),
+		level: level.clamp(0., 1.),
+		colors: colors.filter(|_| texture.is_some()),
+	});
+}
+
+fn background_painter(ctx: &Context, rect: Rect) -> egui::Painter {
+	let mut painter = ctx
+		.layer_painter(egui::LayerId::background())
+		.with_clip_rect(rect);
+	let (enabled, transparency, _) = crate::design::window_effects();
+	if enabled {
+		painter.set_opacity(1. - f32::from(transparency.min(100)) / 100.);
+	}
+	painter
+}
+
+// Light themes can use dark ink, including third-party themes in system mode.
+fn shade_for_ink(ctx: &Context, painter: &egui::Painter, rect: Rect, strength: f32) {
+	let ink =
+		crate::design::colors(ctx.theme() == egui::Theme::Dark, crate::design::variant()).text;
+	let veil = if crate::design::luminance(ink) < 0.35 {
+		Color32::from_white_alpha(175)
+	} else {
+		// At high intensity the chat panels are nearly transparent. Keep white
+		// album covers and celestial highlights from washing out light messages.
+		Color32::from_black_alpha((82. * strength) as u8)
+	};
+	painter.rect_filled(rect, 0, veil);
 }
 
 pub(super) fn paint_media(ctx: &Context, rect: Rect) -> bool {
@@ -356,19 +405,21 @@ pub(super) fn paint_media(ctx: &Context, rect: Rect) -> bool {
 	if media.motion != frame.mode {
 		media = Media::default();
 	}
+	if rect.width() < 1. || rect.height() < 1. {
+		return false;
+	}
 	if frame.mode == Motion::Pulse {
-		pulse::paint(
-			ctx,
-			rect,
-			frame.phase,
-			frame.strength,
-			media.level,
-			media.texture.map(|v| v.0),
-			frame.economy,
-		);
+		pulse::paint(ctx, rect, frame, media.texture.map(|v| v.0));
 		return true;
 	}
-	if !frame.mode.is_clip() || !rect.is_positive() {
+	if matches!(
+		frame.mode,
+		Motion::MoonTide | Motion::PolarSky | Motion::NeonHorizon
+	) {
+		scenes::paint(ctx, rect, frame);
+		return true;
+	}
+	if !frame.mode.is_clip() {
 		return false;
 	}
 	let Some((id, size)) = media.texture else {

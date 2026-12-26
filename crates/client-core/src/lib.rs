@@ -15,6 +15,7 @@ pub mod guild_folders;
 pub mod network_bypass;
 pub mod permissions;
 pub mod personal;
+pub mod showcase;
 pub mod stickers;
 pub use permissions::ChannelAccess;
 #[cfg(test)]

@@ -1813,6 +1813,7 @@ impl MessagingUi {
 		ui.add_space(24.0);
 		if cfg!(windows) {
 			self.overlay_controls(ui);
+			self.speech_controls(ui, state);
 			design::group(ui, "studio-local-preview", |ui| {
 				design::switch(
 					ui,

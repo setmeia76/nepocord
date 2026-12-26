@@ -71,6 +71,8 @@ pub(super) struct Backdrop {
 	failed: bool,
 	#[cfg(target_os = "windows")]
 	music: Option<std::sync::Arc<music::Feed>>,
+	#[cfg(target_os = "windows")]
+	colors: Option<[egui::Color32; 2]>,
 }
 
 impl Backdrop {
@@ -176,21 +178,31 @@ impl Backdrop {
 				.get_or_insert_with(|| music::start(runtime, ctx.clone()));
 			let (art, level) = feed.take();
 			match art {
-				Some(Some(image)) => self.upload(ctx, image),
-				Some(None) => self.texture = None,
+				Some(Some((image, colors))) => {
+					self.colors = Some(colors);
+					self.upload(ctx, image);
+				}
+				Some(None) => {
+					self.colors = None;
+					self.texture = None;
+				}
 				None => {}
 			}
 			level
 		} else {
 			self.music = None;
+			self.colors = None;
 			if mode == Motion::Pulse {
 				self.texture = None;
 			}
 			0.
 		};
-		#[cfg(not(target_os = "windows"))]
-		let level = 0.;
-		ui::design::set_backdrop_media(mode, self.texture.as_ref(), level);
+		#[cfg(target_os = "windows")]
+		if mode == Motion::Pulse {
+			ui::design::set_music_backdrop(self.texture.as_ref(), level, self.colors);
+			return;
+		}
+		ui::design::set_backdrop_media(mode, self.texture.as_ref(), 0.);
 	}
 }
 
@@ -200,14 +212,16 @@ mod music {
 	use std::io::Cursor;
 	use std::sync::{Arc, Mutex};
 
+	type Artwork = (ColorImage, [egui::Color32; 2]);
+
 	#[derive(Default)]
 	pub(super) struct Feed {
 		// No update, clear previous art, or replace with the new track.
-		cover: Mutex<Option<Option<ColorImage>>>,
+		cover: Mutex<Option<Option<Artwork>>>,
 		level: Mutex<f32>,
 	}
 	impl Feed {
-		pub(super) fn take(&self) -> (Option<Option<ColorImage>>, f32) {
+		pub(super) fn take(&self) -> (Option<Option<Artwork>>, f32) {
 			(
 				self.cover.lock().unwrap().take(),
 				*self.level.lock().unwrap(),
@@ -253,7 +267,11 @@ mod music {
 				|| weak.strong_count() != 0,
 				|bytes| {
 					let stopped = bytes.is_none();
-					let cover = bytes.and_then(thumbnail);
+					// Extract colors once on the decoder worker, never in the render loop.
+					let cover = bytes.and_then(thumbnail).map(|image| {
+						let colors = ui::design::album_palette(&image);
+						(image, colors)
+					});
 					if let Some(target) = weak.upgrade() {
 						*target.cover.lock().unwrap() = Some(cover);
 						if stopped {
@@ -317,6 +335,51 @@ mod tests {
 			assert_eq!(film.index, 3);
 		}
 	}
+	#[cfg(target_os = "windows")]
+	#[test]
+	fn music_cover_and_colors_are_released_together() {
+		let runtime = Runtime::new().unwrap();
+		let ctx = egui::Context::default();
+		let mut prefs = Preferences {
+			motion: Motion::Pulse,
+			..Default::default()
+		};
+		let mut backdrop = Backdrop {
+			mode: Motion::Pulse,
+			..Default::default()
+		};
+		// Inject a dormant feed so the test never opens the user's media session.
+		let seed = |monitor: &mut Backdrop| {
+			let img = ColorImage::filled([4, 4], egui::Color32::RED);
+			monitor.colors = Some(ui::design::album_palette(&img));
+			monitor.upload(&ctx, img);
+			monitor.music = Some(Default::default());
+		};
+		seed(&mut backdrop);
+		backdrop.poll(&runtime, &ctx, prefs, true, true);
+		assert!(backdrop.texture.is_some() && backdrop.colors.is_some());
+		backdrop.poll(&runtime, &ctx, prefs, true, false);
+		assert!(
+			backdrop.music.is_none() && backdrop.texture.is_none() && backdrop.colors.is_none()
+		);
+		seed(&mut backdrop);
+		prefs.local_apps = false;
+		backdrop.poll(&runtime, &ctx, prefs, true, true);
+		assert!(
+			backdrop.music.is_none() && backdrop.texture.is_none() && backdrop.colors.is_none()
+		);
+		seed(&mut backdrop);
+		prefs.motion = Motion::PolarSky;
+		backdrop.poll(&runtime, &ctx, prefs, true, true);
+		assert!(
+			backdrop.music.is_none() && backdrop.texture.is_none() && backdrop.colors.is_none()
+		);
+		assert!(backdrop.pending.is_none() && backdrop.film.is_none());
+		prefs.high_contrast = true;
+		backdrop.poll(&runtime, &ctx, prefs, true, true);
+		assert_eq!(backdrop.mode, Motion::Off);
+	}
+
 	#[cfg(target_os = "windows")]
 	#[test]
 	fn cover_is_square_bounded_and_tolerates_missing_data() {

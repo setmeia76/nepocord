@@ -122,6 +122,9 @@ impl MessagingUi {
 					(Motion::Giorno, "studio-giorno"),
 					(Motion::Meimei, "studio-meimei"),
 					(Motion::Pulse, "studio-pulse"),
+					(Motion::MoonTide, "studio-moon-tide"),
+					(Motion::PolarSky, "studio-polar-sky"),
+					(Motion::NeonHorizon, "studio-neon-horizon"),
 					(Motion::Dio, "studio-dio"),
 				],
 			);
@@ -177,9 +180,27 @@ impl MessagingUi {
 				(Filter::Tremolo, "studio-tremolo"),
 				(Filter::Crystal, "studio-crystal"),
 				(Filter::LoFi, "studio-lofi"),
+				(Filter::Chipmunk, "studio-chipmunk"),
+				(Filter::Giant, "studio-giant"),
+				(Filter::Duck, "studio-duck"),
+				(Filter::Alien, "studio-alien"),
+				(Filter::Ghost, "studio-ghost"),
+				(Filter::Jelly, "studio-jelly"),
 			],
 		);
 		if p.filter != Filter::Clean {
+			let tip = match p.filter {
+				Filter::Chipmunk => Some("studio-chipmunk-help"),
+				Filter::Giant => Some("studio-giant-help"),
+				Filter::Duck => Some("studio-duck-help"),
+				Filter::Alien => Some("studio-alien-help"),
+				Filter::Ghost => Some("studio-ghost-help"),
+				Filter::Jelly => Some("studio-jelly-help"),
+				_ => None,
+			};
+			if let Some(key) = tip {
+				design::hint(ui, key);
+			}
 			design::slider_row(ui, "studio-mix", None, &mut p.mix, 0..=100, "%");
 			design::hint(ui, "studio-filter-help");
 		}

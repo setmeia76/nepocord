@@ -1,6 +1,23 @@
 //! Device-local presentation and sound choices. No microphone audio or presence content is saved.
 use serde::{Deserialize, Serialize};
 
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SpeechEffect {
+	#[default]
+	Off,
+	Fire,
+	Electric,
+	Orbit,
+	Hearts,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ProfileLook {
+	pub first: u32,
+	pub last: u32,
+	pub badge: bool,
+}
+
 pub const OVERLAY_OPACITY: std::ops::RangeInclusive<u8> = 40..=100;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -23,6 +40,9 @@ pub enum Motion {
 	Giorno,
 	Meimei,
 	Pulse,
+	MoonTide,
+	PolarSky,
+	NeonHorizon,
 }
 impl Motion {
 	pub fn is_clip(self) -> bool {
@@ -47,15 +67,28 @@ pub enum Filter {
 	Tremolo,
 	Crystal,
 	LoFi,
+	Chipmunk,
+	Giant,
+	Duck,
+	Alien,
+	Ghost,
+	Jelly,
 }
 impl Filter {
-	pub const ALL: [Self; 6] = [
+	/// In discriminant order, matching the audio worker's atomic settings.
+	pub const ALL: [Self; 12] = [
 		Self::Clean,
 		Self::Robot,
 		Self::Radio,
 		Self::Tremolo,
 		Self::Crystal,
 		Self::LoFi,
+		Self::Chipmunk,
+		Self::Giant,
+		Self::Duck,
+		Self::Alien,
+		Self::Ghost,
+		Self::Jelly,
 	];
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +100,11 @@ pub struct Preferences {
 	pub battery_indicator: bool,
 	/// Local game overlay. Independent of sharing game activity with Discord.
 	pub game_overlay: bool,
+	pub speech_effect: SpeechEffect,
+	pub show_speech_effects: bool,
+	pub show_shared_profiles: bool,
+	pub personal_badge: bool,
+	pub personal_colors: [u32; 2],
 	/// These preferences only apply to the authenticated account with a local activation.
 	pub personal_media: bool,
 	pub personal_style: u8,
@@ -94,6 +132,11 @@ impl Default for Preferences {
 			local_apps: true,
 			battery_indicator: true,
 			game_overlay: false,
+			speech_effect: SpeechEffect::Off,
+			show_speech_effects: true,
+			show_shared_profiles: true,
+			personal_badge: true,
+			personal_colors: [0x9765ff, 0xff5eae],
 			personal_media: true,
 			personal_style: 1,
 			personal_size: 128,
@@ -115,8 +158,27 @@ impl Default for Preferences {
 	}
 }
 impl Preferences {
+	pub fn profile_look(self) -> Option<ProfileLook> {
+		let [first, last] = match self.personal_style {
+			1 => [0x9765ff, 0xff5eae],
+			2 => [0x4785ff, 0x22e1e8],
+			3 => [0xffca46, 0xff7538],
+			4 => [0x31d7a8, 0xb7f03b],
+			5 => [0xff5067, 0x9122fc],
+			6 => [0xa6b5ce, 0x586786],
+			7 => self.personal_colors,
+			_ => return None,
+		};
+		Some(ProfileLook {
+			first,
+			last,
+			badge: self.personal_badge,
+		})
+	}
+
 	pub fn valid(self) -> bool {
-		self.personal_style <= 3
+		self.personal_style <= 7
+			&& self.personal_colors.iter().all(|color| *color <= 0xffffff)
 			&& matches!(self.personal_size, 48 | 80 | 128)
 			&& OVERLAY_OPACITY.contains(&self.overlay_opacity)
 			&& (1..=15).contains(&self.stop_seconds)

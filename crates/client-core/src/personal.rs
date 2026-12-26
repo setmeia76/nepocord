@@ -51,10 +51,24 @@ pub struct MediaOptions {
 	pub reply: Option<crate::Reply>,
 }
 
+static GRANT: std::sync::OnceLock<Option<zeroize::Zeroizing<[u8; 32]>>> =
+	std::sync::OnceLock::new();
+
 impl State {
+	// The published code identifies a design only. It is not accepted as an activation.
+	pub(crate) fn public_style_code(&self) -> Option<u64> {
+		use sha2::{Digest, Sha256};
+		if !self.personal_owner() {
+			return None;
+		}
+		let grant = GRANT.get()?.as_ref()?;
+		let bytes = Sha256::new()
+			.chain_update(b"Nepocord display code v1\0")
+			.chain_update(&**grant)
+			.finalize();
+		Some(u64::from_le_bytes(bytes[..8].try_into().ok()?))
+	}
 	pub fn personal_owner(&self) -> bool {
-		use std::sync::OnceLock;
-		static GRANT: OnceLock<Option<zeroize::Zeroizing<[u8; 32]>>> = OnceLock::new();
 		// No per-frame file IO or hashing. Always recheck the authenticated
 		// account and demo state, even when switching users without a restart.
 		let Some(id) = self.authenticated_owner_candidate() else {

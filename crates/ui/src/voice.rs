@@ -909,6 +909,12 @@ impl MessagingUi {
 				};
 				if self.is_speaking(state, entry.channel, &entry.participant) {
 					speaking_avatar(&inner, &avatar, name);
+					crate::showcase::speak_art(
+						&inner,
+						avatar.rect,
+						state.speech_effect(entry.participant.user, &self.studio),
+						self.studio.economy,
+					);
 				}
 				let locally_muted = self.voice_user_locally_muted(entry.participant.user);
 				let shown = shown_participant(state, entry);
@@ -3496,8 +3502,16 @@ impl MessagingUi {
 			);
 		}
 		if silenced.is_none() && speaking {
-			if video.is_none() && frameless {
-				speaking_avatar(ui, &avatar, name);
+			if video.is_none() {
+				if frameless {
+					speaking_avatar(ui, &avatar, name);
+				}
+				crate::showcase::speak_art(
+					ui,
+					avatar.rect,
+					state.speech_effect(entry.participant.user, &self.studio),
+					self.studio.economy,
+				);
 			}
 			if !frameless {
 				ui.painter().rect_stroke(

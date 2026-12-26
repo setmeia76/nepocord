@@ -1118,6 +1118,32 @@ mod tests {
 		state
 	}
 	#[test]
+	fn speech_effect_follows_live_dm_presence_and_local_opt_out() {
+		use model::studio::{Preferences, SpeechEffect as Fx};
+		let mut state = direct_state();
+		state.demo = false;
+		let peer = state.channels[0].recipients[0].id;
+		let mut prefs = Preferences::default();
+		state.direct_presences = vec![model::MemberPresence {
+			user: peer,
+			status: Some("online".into()),
+			custom_status: Some("Jogando [Nepo:Raio]".into()),
+			activities: vec![],
+			clients: Default::default(),
+		}];
+		assert_eq!(state.speech_effect(peer, &prefs), Fx::Electric);
+		prefs.show_speech_effects = false;
+		assert_eq!(state.speech_effect(peer, &prefs), Fx::Off);
+		prefs.show_speech_effects = true;
+		state.direct_presences[0].custom_status = Some("[Nepo:Amor]".into());
+		assert_eq!(state.speech_effect(peer, &prefs), Fx::Hearts);
+		state.direct_presences[0].status = Some("offline".into());
+		assert_eq!(state.speech_effect(peer, &prefs), Fx::Off);
+		state.direct_presences[0].status = Some("idle".into());
+		state.gateway_connected = false;
+		assert_eq!(state.speech_effect(peer, &prefs), Fx::Off);
+	}
+	#[test]
 	fn friend_presence_without_a_dm_is_retained_but_strangers_are_not() {
 		let mut state = direct_state();
 		let mut friend = state.user.as_ref().unwrap().clone();

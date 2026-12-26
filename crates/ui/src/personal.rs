@@ -27,6 +27,12 @@ impl MessagingUi {
 			0
 		}
 	}
+	pub(crate) fn personal_look(&self, state: &State) -> Option<model::studio::ProfileLook> {
+		if self.personal_style(state) == 0 {
+			return None;
+		}
+		self.studio.profile_look()
+	}
 	pub fn personal_media(&self, state: &State) -> bool {
 		self.studio.personal_media && state.personal_owner()
 	}
@@ -106,16 +112,59 @@ impl MessagingUi {
 					(1, "Orquídea"),
 					(2, "Oceano"),
 					(3, "Solar"),
+					(4, "Lima"),
+					(5, "Violeta"),
+					(6, "Prata"),
+					(7, "Personalizado"),
 				],
 			);
 			design::hint(
 				ui,
-				"O selo, o banner e a cor do nome aparecem apenas neste cliente. Alto contraste pausa o efeito. A assinatura e as permissões da conta continuam as mesmas.",
+				"Escolha a cor do nome e do banner. O visual é local até você compartilhar. O alto contraste pausa o efeito. A assinatura e as permissões da conta continuam as mesmas.",
 			);
-			if self.studio.personal_style != 0 {
-				ui.add_space(8.);
-				crate::personal_card::controls(ui, state, self.studio.personal_style);
+			if self.studio.personal_style == 7 {
+				ui.horizontal_wrapped(|ui| {
+					for (color, label) in self
+						.studio
+						.personal_colors
+						.iter_mut()
+						.zip(["Início", "Fim"])
+					{
+						let [_, r, g, b] = color.to_be_bytes();
+						let mut rgb = [r, g, b];
+						ui.label(label);
+						if ui
+							.color_edit_button_srgb(&mut rgb)
+							.on_hover_text(label)
+							.changed()
+						{
+							*color = u32::from_be_bytes([0, rgb[0], rgb[1], rgb[2]]);
+						}
+					}
+				});
 			}
+			if self.studio.personal_style != 0 {
+				design::switch(
+					ui,
+					"Selo decorativo",
+					Some("Aparece no banner quando o perfil não tem selo Nitro oficial."),
+					&mut self.studio.personal_badge,
+				);
+				if let Some(look) = self.studio.profile_look() {
+					let (rect, _) = ui.allocate_exact_size(
+						egui::vec2(ui.available_width(), 34.),
+						egui::Sense::hover(),
+					);
+					let colors = [look.first, look.last].map(|c| {
+						let [_, r, g, b] = c.to_be_bytes();
+						egui::Color32::from_rgb(r, g, b)
+					});
+					crate::avatars::Avatars::banner_gradient(ui, rect, 8, colors);
+					ui.add_space(8.);
+					crate::personal_card::controls(ui, state, look);
+				}
+			}
+			self.share_controls(ui, state, true);
 		});
 	}
 }

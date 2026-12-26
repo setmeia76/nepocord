@@ -10,7 +10,11 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 *Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
-## [Nepocord 0.3.5 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.5)
+## Nepocord 0.3.6 · Versão de teste para Windows x64
+
+A 0.3.6 inclui o overlay compacto, efeitos de fala compartilháveis, seis efeitos de voz e três fundos animados. **Pulso** acompanha as cores do álbum. Para atualizar a instalação, feche o app também na bandeja e use o instalador da 0.3.6 correspondente à instalação anterior. O pacote de teste inclui seu próprio arquivo de somas SHA-256.
+
+## [Versão pública 0.3.5 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.5)
 
 **[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.5/Nepocord-Rust-0.3.5-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.5/Nepocord-Rust-0.3.5-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.5/SHA256SUMS.txt)
 
@@ -63,9 +67,9 @@ Clique com o botão direito no ícone do servidor e escolha **Adicionar aos favo
 
 Em **Configurações → Aparência**, escolha entre dez paletas. **Nepocord** traz azul-marinho e rosa, **Aurora** combina petróleo e menta e **Amora** usa roxo e lavanda. As três são escuras. Para seguir os modos claro e escuro do Windows, use a paleta **Serein**. Também é possível ajustar cor primária, fonte, tamanho de texto e efeitos de janela.
 
-Em **Aparência → Temas animados**, os três novos vídeos substituem os antigos gradientes Aurora, Pôr do sol e Prisma. Quem usava um desses gradientes começa em **Estático** e mantém as outras preferências. A paleta de cores Aurora continua disponível. As animações pausam sem foco. Alto contraste e redução de movimento suspendem os fundos animados sem apagar a escolha.
+Em **Aparência → Temas animados**, experimente **Maré Lunar**, **Céu Polar** e **Horizonte Neon**. O app desenha os três cenários sem baixar vídeos. Os antigos gradientes Aurora, Pôr do sol e Prisma foram descontinuados. Quem usava um desses gradientes começa em **Estático** e mantém as outras preferências. A paleta de cores Aurora continua disponível. As animações pausam sem foco. Alto contraste e redução de movimento suspendem os fundos animados sem apagar a escolha.
 
-**Pulso** posiciona a capa no centro da área de conversa, com partículas e ondas na base da janela. Ative **Atividade e jogos → Identificar Spotifast e Spotify** e inicie a reprodução no aplicativo para Windows. A capa depende dos controles de mídia do sistema. Sem imagem, aparece um disco. As ondas reagem aos picos de volume da sessão de áudio identificada. O efeito usa o volume instantâneo, sem calcular o BPM, gravar o áudio ou enviar a capa ao Discord. O navegador e sessões que o Windows não identifica podem ficar sem resposta à música.
+**Pulso** usa duas cores da capa para mudar o fundo gradualmente a cada troca de álbum. A capa fica em um quadrado no centro da conversa, com partículas e ondas na base da janela. Ative **Atividade e jogos → Identificar Spotifast e Spotify** e inicie a reprodução no aplicativo para Windows. A capa depende dos controles de mídia do sistema. Sem imagem, aparece um disco. As ondas reagem aos picos de volume da sessão de áudio identificada. O efeito usa o volume instantâneo, sem calcular o BPM, gravar o áudio ou enviar a capa ao Discord. O navegador e sessões que o Windows não identifica podem ficar sem resposta à música.
 
 Os vídeos **SIGNALIS · ASCII**, **Giorno Giovanna** e **Meimei & Meowl** são loops locais sem áudio. O app reutiliza uma textura e prepara só o próximo quadro. Os vídeos rodam a até 10 quadros por segundo. O modo econômico limita os vídeos e o DIO a 5 e o Pulso a 10. O ajuste de duração de 4 a 60 segundos controla o ciclo visual de Pulso e DIO.
 
@@ -89,9 +93,13 @@ Experimente o [Equinócio](examples/temas/equinocio.serein-extension), um arquiv
 2. Escolha um dos quatro cantos e a opacidade de 40% a 100%. Para esconder a lista durante o silêncio, ative **Mostrar só quem está falando**.
 3. Entre em uma chamada e traga o jogo para a frente. Prefira o modo janela ou janela sem bordas. Se o jogo não aparecer na lista, volte a **Atividade e jogos**, clique em **Adicione-o!** e selecione o jogo aberto.
 
-![Exemplo do overlay com Nico falando, Bia com o microfone desligado e Mika com o áudio desativado](docs/overlay.png)
+Na 0.3.6, a foto e o nome ficam em uma linha sem fundo. Um aro indica quem está falando. Os ícones riscados indicam microfone ou áudio desativado.
 
-*Exemplo com participantes fictícios. O verde e as barras indicam quem fala. Os ícones riscados indicam microfone ou áudio desativado.*
+Em **Atividade e jogos → Efeitos ao falar**, escolha **Fogo**, **Raios**, **Órbita**, **Corações** ou **Sem efeito**. Confira a prévia antes de entrar na chamada. Desative **Mostrar efeitos de fala** para manter apenas o indicador de fala. **Mostrar visuais de perfil compartilhados** pode ser desligado separadamente. A redução de movimento e o alto contraste também pausam os efeitos de fala.
+
+A escolha começa local. Para que outras pessoas a vejam, confira o texto e clique em **Compartilhar efeito**. O app acrescenta um marcador como `[Nepo:Fogo]` ao seu status. Esse texto é visível no Discord oficial. A animação funciona entre clientes compatíveis quando o Discord entrega a presença do participante. Status invisível, presença indisponível e bloqueios podem impedir a exibição. Ao trocar de efeito, publique novamente. **Remover do status** tira o marcador e preserva o restante do texto e seu prazo de expiração.
+
+A conta com ativação privada encontra o **Nepocord ADM** em **Configurações → Bater papo**. Escolha uma paleta ou duas cores próprias e ligue ou desligue o selo. **Compartilhar visual** inclui o perfil e o efeito de fala em um único marcador. A opção de compartilhar apenas a fala substitui o visual publicado. Os cosméticos aparecem em perfis compatíveis. A assinatura oficial e as permissões do Discord permanecem as mesmas.
 
 O overlay mostra até oito nomes conforme o espaço disponível. Quem fala tem prioridade. A indicação **+N** conta os demais participantes. Os cliques passam para o jogo. O painel some ao sair do jogo, trocar de janela ou encerrar a chamada.
 
@@ -113,7 +121,7 @@ Para importar, escolha um MP3, WAV, FLAC ou OGG de até 4 segundos e 4 MiB, em m
 
 Em **Configurações → Voz e Vídeo**, use fones e o teste de microfone para ouvir antes de entrar na chamada.
 
-- **Efeitos de voz** permite escolher Robô, Rádio, Trêmolo, Cristal ou Lo-fi e regular a intensidade. Escolha Natural para desativar. A seta do microfone também abre os controles.
+- **Efeitos de voz** permite escolher Robô, Rádio, Trêmolo, Cristal, Lo-fi, Esquilo, Gigante, Pato, Alienígena, Fantasma ou Gelatina e regular a intensidade. Escolha Natural para desativar. A seta do microfone também abre os controles.
 - **Mesa de sons** tem seis efeitos curtos, quatro espaços para sons pessoais e volume próprio. **Ouvir só aqui** reproduz uma amostra local. **Tocar na call** mistura o som ao áudio enviado pelo microfone. É preciso estar na chamada, ter permissão para falar e manter o microfone aberto. Se usar aperte para falar, mantenha a tecla pressionada. Silenciar interrompe o efeito.
 - **Sons locais da chamada** muda os alertas de entrada, saída, toque e outros eventos. Compare Original, Vidro, Arcade e Suave. Escolha Entrada, Saída, Silenciar ou Toque e use **+ Adicionar som** para definir uma exceção local. Remova a exceção para ouvir o pacote selecionado. Em **Notificações**, ajuste o volume e os eventos habilitados.
 

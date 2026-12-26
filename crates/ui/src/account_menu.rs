@@ -372,12 +372,13 @@ impl MessagingUi {
 			se: 0,
 		};
 		let personal = state.user.as_ref().and_then(|user| {
-			profiles::PersonalStyle::for_card(
+			profiles::PersonalStyle::from_look(
 				ui.ctx(),
-				self.personal_style(state),
+				self.personal_look(state),
 				state,
 				user,
 				state.own_profile.data.as_ref(),
+				false,
 			)
 		});
 		if let Some(style) = personal {
@@ -1274,6 +1275,18 @@ impl MessagingUi {
 		(draft, valid, changed)
 	}
 
+	/// Keep unrelated pending edits in the status dialog intact.
+	pub(super) fn apply_showcase_status(&mut self, text: String) {
+		if self.account_menu.draft == self.own_presence.custom_status {
+			self.account_menu.draft.clone_from(&text);
+		}
+		if text.is_empty() {
+			self.own_presence_expires = None;
+			self.own_presence.expires_at_ms = None;
+		}
+		self.own_presence.custom_status = text;
+		self.own_presence_changed = true;
+	}
 	/// Footer actions: Apply publishes the draft, Clear removes the live status.
 	fn custom_status_actions(&mut self, ui: &mut egui::Ui) {
 		let (draft, valid, changed) = self.custom_status_draft();

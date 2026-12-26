@@ -3266,24 +3266,40 @@ fn record_guild_tag_opener(ui: &egui::Ui, response: &egui::Response) {
 pub(crate) struct PersonalStyle {
 	pub(crate) colors: model::server_roles::Colors,
 	preview_badge: bool,
+	shared: bool,
 }
 
 impl PersonalStyle {
-	pub(crate) fn for_card(
+	#[cfg(test)]
+	fn for_card(
 		ctx: &egui::Context,
 		style: u8,
 		state: &State,
 		user: &User,
 		profile: Option<&model::UserProfile>,
 	) -> Option<Self> {
-		let (primary, secondary) = match style {
-			1 => (0x9765ff, 0xff5eae),
-			2 => (0x4785ff, 0x22e1e8),
-			3 => (0xffca46, 0xff7538),
-			_ => return None,
-		};
+		let look = model::studio::Preferences {
+			personal_style: style,
+			..Default::default()
+		}
+		.profile_look();
+		Self::from_look(ctx, look, state, user, profile, false)
+	}
+	pub(crate) fn from_look(
+		ctx: &egui::Context,
+		look: Option<model::studio::ProfileLook>,
+		state: &State,
+		user: &User,
+		profile: Option<&model::UserProfile>,
+		shared: bool,
+	) -> Option<Self> {
+		let look = look?;
+		let (primary, secondary) = (look.first, look.last);
 		if user.webhook
-			|| !state.user.as_ref().is_some_and(|me| me.id == user.id)
+			|| state
+				.user
+				.as_ref()
+				.is_none_or(|me| (me.id == user.id) == shared)
 			|| profile.is_some_and(|p| p.user.id != user.id || p.private)
 			|| crate::interface_tweaks::on(ctx, extensions::InterfaceTweak::PlainProfiles)
 		{
@@ -3303,9 +3319,12 @@ impl PersonalStyle {
 				secondary: Some(secondary),
 				tertiary: None,
 			},
-			preview_badge: state.premium_type == 0
+			shared,
+			preview_badge: look.badge
 				&& !profile.is_some_and(native)
-				&& !state.own_profile.data.as_ref().is_some_and(native),
+				&& (shared
+					|| (state.premium_type == 0
+						&& !state.own_profile.data.as_ref().is_some_and(native))),
 		})
 	}
 
@@ -3338,7 +3357,11 @@ impl PersonalStyle {
 		if !self.preview_badge {
 			return;
 		}
-		let text = crate::i18n::translate("badges-nitro");
+		let text = if self.shared {
+			"Nepo Nitro".into()
+		} else {
+			crate::i18n::translate("badges-nitro")
+		};
 		let label = painter.layout_no_wrap(
 			text.clone(),
 			egui::FontId::new(13., design::semibold_family(ui.ctx())),
@@ -3358,10 +3381,14 @@ impl PersonalStyle {
 			label,
 			Color32::WHITE,
 		);
-		let hint = format!(
-			"{text} · {}",
-			crate::i18n::translate("studio-local-preview")
-		);
+		let hint = if self.shared {
+			"Selo decorativo do Nepocord".to_owned()
+		} else {
+			format!(
+				"{text} · {}",
+				crate::i18n::translate("studio-local-preview")
+			)
+		};
 		let response = ui.interact(
 			pill,
 			ui.scope_id().with("personal-badge"),
@@ -3374,7 +3401,8 @@ impl PersonalStyle {
 
 #[derive(Default)]
 pub struct ProfileSession {
-	pub(crate) personal_style: u8,
+	pub(crate) personal_look: Option<model::studio::ProfileLook>,
+	pub(crate) show_shared_profiles: bool,
 	/// This account's own custom status, which presence updates never carry for itself.
 	pub(crate) own_status: String,
 	/// Why no call can start this frame, whichever channel; set by the view before drawing.
@@ -4204,7 +4232,22 @@ fn card_view(
 		)
 	});
 	let own_card = state.user.as_ref().is_some_and(|own| own.id == user.id);
-	let personal = PersonalStyle::for_card(ui.ctx(), session.personal_style, state, user, data);
+	let look = if own_card {
+		session.personal_look
+	} else if session.show_shared_profiles {
+		let text = custom.or_else(|| {
+			state
+				.presence_for(user.id)
+				.and_then(|p| p.custom_status.as_deref())
+		});
+		state.shared_look(user.id, status, text)
+	} else {
+		None
+	};
+	let personal = PersonalStyle::from_look(ui.ctx(), look, state, user, data, !own_card);
+	let custom = custom
+		.map(client_core::showcase::without_tag)
+		.filter(|text| !text.is_empty());
 	let catalog = data.and_then(|d| d.badge_catalog.as_deref());
 	// A clicked badge: where to anchor the menu and which badge it was.
 	let mut badge_click: Option<(Pos2, Option<u32>)> = None;
@@ -6172,13 +6215,13 @@ mod tests {
 		let own = state.user.clone().unwrap();
 		let other = test_support::message(1, Id(22)).author;
 		assert!(PersonalStyle::for_card(&ctx, 1, &state, &other, None).is_none());
-		for style in [0, 4, 255] {
+		for style in [0, 8, 255] {
 			assert!(PersonalStyle::for_card(&ctx, style, &state, &own, None).is_none());
 		}
 		let mut profile = synthetic(&own, None);
 		profile.badges.clear();
 		profile.badge_catalog = None;
-		for style in 1..=3 {
+		for style in 1..=7 {
 			let preview =
 				PersonalStyle::for_card(&ctx, style, &state, &own, Some(&profile)).unwrap();
 			assert!(preview.preview_badge && preview.colors.valid());
@@ -6218,7 +6261,11 @@ mod tests {
 		for full in [false, true] {
 			let ctx = egui::Context::default();
 			let mut session = ProfileSession {
-				personal_style: 2,
+				personal_look: model::studio::Preferences {
+					personal_style: 2,
+					..Default::default()
+				}
+				.profile_look(),
 				full,
 				..Default::default()
 			};
