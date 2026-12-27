@@ -25,6 +25,9 @@ fn name(fx: Fx) -> &'static str {
 		Fx::Electric => "Raio",
 		Fx::Orbit => "Orbita",
 		Fx::Hearts => "Amor",
+		Fx::Sakura => "Sakura",
+		Fx::Crystal => "Cristal",
+		Fx::Equalizer => "EQ",
 	}
 }
 
@@ -74,11 +77,21 @@ fn suffix(text: &str) -> Option<Marker<'_>> {
 		None => (tag, SpeechStyle::Hd),
 		Some((name, "Pixel")) => (name, SpeechStyle::Pixel),
 		Some((name, "Mini")) => (name, SpeechStyle::Minimal),
+		Some((name, "Neon")) => (name, SpeechStyle::Neon),
 		_ => return None,
 	};
-	let effect = [Fx::Off, Fx::Fire, Fx::Electric, Fx::Orbit, Fx::Hearts]
-		.into_iter()
-		.find(|fx| name(*fx) == tag)?;
+	let effect = [
+		Fx::Off,
+		Fx::Fire,
+		Fx::Electric,
+		Fx::Orbit,
+		Fx::Hearts,
+		Fx::Sakura,
+		Fx::Crystal,
+		Fx::Equalizer,
+	]
+	.into_iter()
+	.find(|fx| name(*fx) == tag)?;
 	if effect == Fx::Off && (profile.is_none() || style != SpeechStyle::Hd) {
 		return None;
 	}
@@ -93,6 +106,11 @@ fn decoded(text: &str, user: Id, expected: &[u8; 32]) -> Option<Showcase> {
 /// Returns the user's existing text verbatim, unless the final token is a well-formed marker.
 pub fn without_tag(text: &str) -> &str {
 	suffix(text).map_or(text, |(prior, ..)| prior)
+}
+/// Only the known effect/style pair crosses the voice event queue.
+pub fn speech_marker(text: &str) -> Option<SpeechLook> {
+	let (_, look, _) = suffix(text)?;
+	(look.effect != Fx::Off).then_some(look)
 }
 /// Composition never truncates the user's text. The caller must check the Discord
 /// character and byte limits on the complete preview before letting the user apply it.
@@ -111,6 +129,7 @@ fn compose(text: &str, speech: SpeechLook, profile: Option<(ProfileLook, u64)>) 
 		out.push_str(match speech.style {
 			SpeechStyle::Pixel => ".Pixel",
 			SpeechStyle::Minimal => ".Mini",
+			SpeechStyle::Neon => ".Neon",
 			SpeechStyle::Hd => "",
 		});
 	}
@@ -192,22 +211,28 @@ impl State {
 		}
 		let read = |status: Option<&str>, text: Option<&str>| {
 			if matches!(status, Some("online" | "idle" | "dnd")) {
-				text.and_then(suffix)
-					.map(|(_, speech, _)| speech)
-					.unwrap_or_default()
+				text.and_then(speech_marker).unwrap_or_default()
 			} else {
 				SpeechLook::default()
 			}
 		};
-		if let Some(p) = self.presence_for(user) {
+		// A startup snapshot can still be on screen before this user's first live event.
+		if !self.saved_presences.contains(&user)
+			&& let Some(p) = self.presence_for(user)
+		{
 			return read(p.status.as_deref(), p.custom_status.as_deref());
 		}
 		if let Some(call) = &self.voice.active
 			&& let Some(guild) = call.guild
+			&& self.can_view(call.channel)
+			&& call.participants.iter().any(|p| p.user == user)
 		{
+			if let Some(look) = self.voice.speech.get(&user) {
+				return *look;
+			}
 			if let Some(list) = self.members.as_ref().filter(|list| {
 				list.guild == Some(guild)
-					&& list.freshness != model::Freshness::Unavailable
+					&& list.freshness == model::Freshness::Fresh
 					&& self.can_view(list.channel)
 			}) && let Some(member) = list.slots.iter().flatten().find_map(|slot| match slot {
 				model::MemberSlot::Person(m) if m.user.id == user => Some(m),
@@ -237,8 +262,21 @@ mod tests {
 	use super::*;
 	#[test]
 	fn public_effects_roundtrip_without_stacking_or_overwriting_text() {
-		for effect in [Fx::Fire, Fx::Electric, Fx::Orbit, Fx::Hearts] {
-			for style in [SpeechStyle::Pixel, SpeechStyle::Hd, SpeechStyle::Minimal] {
+		for effect in [
+			Fx::Fire,
+			Fx::Electric,
+			Fx::Orbit,
+			Fx::Hearts,
+			Fx::Sakura,
+			Fx::Crystal,
+			Fx::Equalizer,
+		] {
+			for style in [
+				SpeechStyle::Pixel,
+				SpeechStyle::Hd,
+				SpeechStyle::Minimal,
+				SpeechStyle::Neon,
+			] {
 				let speech = SpeechLook { effect, style };
 				let tag = compose("🎙️ Em call", speech, None);
 				assert_eq!(

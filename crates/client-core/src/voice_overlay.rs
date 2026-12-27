@@ -254,6 +254,90 @@ mod tests {
 		state
 	}
 	#[test]
+	fn speech_from_guild_peer_without_dm_respects_call_scope_and_local_settings() {
+		use model::studio::{Preferences, SpeechEffect, SpeechLook, SpeechStyle};
+		let mut state = joined(true);
+		state.demo = false;
+		let request = state.voice.active.as_ref().unwrap().request;
+		let mut prefs = Preferences::default();
+		let look = SpeechLook {
+			effect: SpeechEffect::Crystal,
+			style: SpeechStyle::Neon,
+		};
+		let event = |request, user, look| crate::voice::Event::Speech {
+			guild: Id(10),
+			channel: Id(20),
+			request,
+			user,
+			look,
+		};
+		state.apply_voice(event(request + 1, Id(2), look));
+		state.apply_voice(event(request, Id(3), look));
+		assert!(state.voice.speech.is_empty());
+		state.apply_voice(event(request, Id(2), look));
+		assert_eq!(state.speech_look(Id(2), &prefs), look);
+		prefs.show_speech_effects = false;
+		assert_eq!(state.speech_effect(Id(2), &prefs), SpeechEffect::Off);
+		prefs.show_speech_effects = true;
+		state.gateway_connected = false;
+		assert_eq!(state.speech_effect(Id(2), &prefs), SpeechEffect::Off);
+		state.gateway_connected = true;
+		state.apply_voice(event(request, Id(2), SpeechLook::default()));
+		assert_eq!(state.speech_effect(Id(2), &prefs), SpeechEffect::Off);
+		state.leave_call();
+		assert!(state.voice.speech.is_empty());
+	}
+	#[test]
+	fn speech_resync_replaces_an_explicit_removal_with_a_new_member_marker() {
+		use model::studio::{Preferences, SpeechEffect, SpeechLook};
+		let mut state = joined(true);
+		state.demo = false;
+		state.selected = Some(Id(20));
+		state.freshness = model::Freshness::Fresh;
+		let prefs = Preferences::default();
+		let mut user = state.user.clone().unwrap();
+		user.id = Id(2);
+		let mut list = model::MemberList {
+			guild: Some(Id(10)),
+			channel: Id(20),
+			request: 42,
+			start: 0,
+			total: 1,
+			lazy: false,
+			freshness: model::Freshness::Fresh,
+			groups: vec![],
+			ranges: vec![],
+			slots: vec![Some(MemberSlot::Person(model::Member {
+				user,
+				nick: None,
+				roles: vec![],
+				status: Some("online".into()),
+				custom_status: Some("[Nepo:Fogo]".into()),
+				activities: vec![],
+				clients: Default::default(),
+			}))],
+		};
+		state.members = Some(list.clone());
+		assert_eq!(state.speech_effect(Id(2), &prefs), SpeechEffect::Fire);
+		state.apply_voice(crate::voice::Event::Speech {
+			guild: Id(10),
+			channel: Id(20),
+			user: Id(2),
+			request: state.voice.active.as_ref().unwrap().request,
+			look: SpeechLook::default(),
+		});
+		assert_eq!(state.speech_effect(Id(2), &prefs), SpeechEffect::Off);
+		if let Some(MemberSlot::Person(row)) = &mut list.slots[0] {
+			row.custom_status = Some("[Nepo:Sakura.Neon]".into());
+		}
+		state.apply(crate::Envelope {
+			generation: state.generation,
+			event: crate::Event::Members(list),
+		});
+		assert_eq!(state.speech_effect(Id(2), &prefs), SpeechEffect::Sakura);
+	}
+
+	#[test]
 	fn dm_excludes_absent_recipients_and_respects_local_mute_and_deafen() {
 		let mut state = joined(false);
 		state

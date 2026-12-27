@@ -10,11 +10,13 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 *Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
-## [Nepocord 0.3.8 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.8)
+## [Nepocord 0.3.9 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.9)
 
-**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.8/Nepocord-Rust-0.3.8-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.8/Nepocord-Rust-0.3.8-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.8/SHA256SUMS.txt)
+**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.9/Nepocord-Rust-0.3.9-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.9/Nepocord-Rust-0.3.9-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.9/SHA256SUMS.txt)
 
-**Novidades da 0.3.8** — Corrigimos uma falha de memória que podia fechar o Nepocord quando o Spotify ou o Spotifast começava a tocar no Windows. O novo [Pulso 333](#pulso-e-pulso-333) traz capa monocromática, preto, grafite e detalhes em vermelho escuro. O Pulso original continua disponível.
+Esta compilação inclui uma galeria com três cenários ilustrados, novas reações musicais e 28 combinações de efeitos de fala. Quando a janela fica oculta, o cliente cancela decodificações de mídia desnecessárias e descarta imagens da fila sem enviá-las à GPU. A prévia ampliada pode ser liberada após três segundos. Os avatares da chamada continuam disponíveis para o overlay.
+
+[Conheça os três cenários](#galeria-de-cenários-ilustrados) · [Compare Pulso e Pulso 333 em vídeo](https://github.com/setmeia76/nepocord/releases/download/v0.3.9/Nepocord-Pulso.mp4) · [Veja os efeitos de fala em movimento](https://github.com/setmeia76/nepocord/releases/download/v0.3.9/Nepocord-Overlay.mp4)
 
 Para [ver os participantes da chamada enquanto joga](#overlay-de-voz-nos-jogos), ative o overlay nas configurações de atividade.
 
@@ -41,7 +43,7 @@ Confira [como medir o consumo](docs/validacao.md#memória-na-versão-021) no Win
 ## Instalar
 
 1. Para uma instalação nova, prefira o MSI. O EXE oferece um assistente em português. Escolha um único formato. Para mudar de formato, desinstale a versão anterior primeiro.
-2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.8/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.8-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
+2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.9/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.9-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
 3. Encerre outras instâncias do Nepocord e execute o instalador. Ele instala apenas para o usuário atual em `%LOCALAPPDATA%\Programs\Nepocord Rust Edition` e cria um atalho no menu Iniciar.
 4. Abra o Nepocord e escolha o método de login. A interface de conversa roda nativamente. Uma janela temporária do sistema pode ser necessária para login ou verificação, incluindo CAPTCHA. Mantenha o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
 
@@ -65,7 +67,18 @@ Em **Configurações → Aparência**, escolha entre dez paletas. **Nepocord** t
 
 Em **Aparência → Temas animados**, experimente **Maré Lunar**, **Céu Polar** e **Horizonte Neon**. O app desenha os três cenários sem baixar vídeos. Os antigos gradientes Aurora, Pôr do sol e Prisma foram descontinuados. Quem usava um desses gradientes começa em **Estático** e mantém as outras preferências. A paleta de cores Aurora continua disponível. As animações pausam sem foco. Alto contraste e redução de movimento suspendem os fundos animados sem apagar a escolha.
 
+### Galeria de cenários ilustrados
+
+Em **Aparência → Temas animados**, selecione uma miniatura. Cada cenário tem cores próprias para painéis, menus e botões. Trocar de cenário restaura a paleta correspondente sem alterar a sua configuração salva. As ilustrações foram geradas para o projeto com o auxílio de IA. O aplicativo desenha os efeitos em Rust sobre uma única imagem do cenário ativo.
+
+| Sakura ao Entardecer | Trem Noturno | Eclipse Solar |
+| --- | --- | --- |
+| ![Templo ao entardecer](assets/ambience/sakura-thumb.jpg) | ![Estação no canal](assets/ambience/rain-thumb.jpg) | ![Eclipse sobre as dunas](assets/ambience/eclipse-thumb.jpg) |
+| Pétalas e lanternas | Chuva e reflexos na água | Coroa de luz e brasas |
+
 ### Pulso e Pulso 333
+
+Os dois modos adaptam a sensibilidade visual ao volume recente, sem mudar o som. Os graves lançam impulsos pelas ondas, os agudos acendem partículas e o equalizador marca os picos antes de recuar. O Pulso 333 também ganhou linhas angulares e barras em grupos de três.
 
 Em **Atividade e jogos**, ative **Identificar Spotifast e Spotify**. Inicie a reprodução no aplicativo para Windows e escolha **Pulso** em **Aparência → Temas animados**. O fundo muda de cor a cada álbum. A capa fica em um quadrado no centro da conversa. Se o Windows não fornecer a imagem, aparece um disco.
 
@@ -117,15 +130,11 @@ Experimente o [Equinócio](examples/temas/equinocio.serein-extension), um arquiv
 
 A foto e o nome ficam em uma linha sem fundo. Um aro indica quem está falando. Os ícones riscados indicam microfone ou áudio desativado.
 
-Em **Atividade e jogos → Efeitos ao falar**, escolha **Fogo**, **Raios**, **Órbita**, **Corações** ou **Sem efeito**. Escolha **Pixel Art**, **HD** ou **Minimalista** e confira a prévia antes de entrar na chamada. Desative **Mostrar efeitos de fala** para manter apenas o indicador de fala. **Mostrar visuais de perfil compartilhados** pode ser desligado separadamente. A redução de movimento e o alto contraste também pausam os efeitos de fala.
+Em **Atividade e jogos → Efeitos ao falar**, escolha **Sakura**, **Cristais**, **Equalizador**, **Fogo**, **Raios**, **Órbita**, **Corações** ou **Sem efeito**. Combine com **Neon**, **Pixel Art**, **HD** ou **Minimalista** e confira a prévia. O Equalizador é uma animação de fala. O compartilhamento do efeito não transmite níveis do microfone. Desative **Mostrar efeitos de fala** para manter apenas o indicador de fala. A redução de movimento e o alto contraste também pausam os efeitos.
 
-| Pixel Art | HD | Minimalista |
-| --- | --- | --- |
-| ![Efeitos em pixels](docs/overlay-Pixel.png) | ![Efeitos suaves](docs/overlay-Hd.png) | ![Aros finos](docs/overlay-Minimal.png) |
+![Sete efeitos de fala em HD, Pixel Art, Neon e Minimalista com avatares de demonstração](docs/overlay-0.3.9.png)
 
-*Capturas em 200% com participantes fictícios. O cinza é a janela de teste atrás do overlay transparente.*
-
-A escolha começa local. Para que outras pessoas a vejam, confira o texto e clique em **Compartilhar efeito**. O app acrescenta um marcador como `[Nepo:Fogo.Pixel]` ao seu status. Esse texto é visível no Discord oficial. A animação funciona entre clientes compatíveis quando o Discord entrega a presença do participante. Status invisível, presença indisponível e bloqueios podem impedir a exibição. Use a 0.3.7 ou mais recente nos dois lados. Ao trocar de efeito ou estilo, publique novamente. **Remover do status** tira o marcador e preserva o restante do texto e seu prazo de expiração.
+A escolha começa local. Para que outras pessoas a vejam, confira o texto e clique em **Compartilhar efeito**. O app acrescenta um marcador como `[Nepo:Sakura.Neon]` ao seu status. Esse texto é visível no Discord oficial. Para os novos efeitos, use a 0.3.9 ou mais recente nos dois lados. Em chamadas de servidor, o cliente também aproveita as atualizações de presença dos participantes, mesmo quando a lista de membros está fechada. A exibição depende da entrega da presença pelo Discord. Status invisível, bloqueios e preferências de acessibilidade podem impedir a exibição. Ao trocar de efeito ou estilo, compartilhe novamente. **Remover do status** tira o marcador e preserva o restante do texto e seu prazo de expiração.
 
 A conta com ativação privada encontra o **Nepocord ADM** em **Configurações → Bater papo**. Escolha uma paleta ou duas cores próprias e ligue ou desligue o selo. **Compartilhar visual** inclui o perfil e o efeito de fala em um único marcador. A opção de compartilhar apenas a fala substitui o visual publicado. Os cosméticos aparecem em perfis compatíveis. A assinatura oficial e as permissões do Discord permanecem as mesmas.
 
@@ -177,6 +186,8 @@ cargo xtask package
 ```
 
 O instalador EXE fica em `dist-installer`. O programa para distribuição usa `--no-default-features`. Para explorar a interface sem conta, execute `cargo run --locked -p nepocord --features demo -- --demo` com dados separados de desenvolvimento.
+
+No Windows, disponibilize `candle.exe` e `light.exe` do WiX 3.14 no PATH e execute `cargo xtask msi target/release/nepocord.exe` para gerar o MSI a partir do mesmo executável MSVC.
 
 Para montar o MSI no Linux com `wixl` e `msitools` 0.106, use o comando abaixo com os caminhos dos arquivos x64. Na compilação GNU, inclua o carregador da mesma versão de `webview2-com-sys` usada no build. Verifique as importações PE e inclua também as DLLs de runtime necessárias se não tiver vinculado o runtime GNU estaticamente. Em MSVC, o carregador é vinculado estaticamente e esse último argumento deve ser omitido.
 

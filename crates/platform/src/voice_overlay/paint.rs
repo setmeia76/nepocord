@@ -104,16 +104,6 @@ pub(super) fn photo(bytes: Option<&[u8]>) -> Option<&[u8]> {
 	bytes.filter(|bytes| bytes.len() == SIDE * SIDE * 4)
 }
 
-fn ring_color(effect: SpeechEffect) -> u32 {
-	match effect {
-		SpeechEffect::Off => 0x6bf5b4,
-		SpeechEffect::Fire => 0xff8137,
-		SpeechEffect::Electric => 0x70bcff,
-		SpeechEffect::Orbit => 0xab80ff,
-		SpeechEffect::Hearts => 0xff6fa8,
-	}
-}
-
 type Point = (f32, f32);
 fn polar(angle: f32, radius: f32) -> Point {
 	let (sin, cos) = angle.sin_cos();
@@ -141,7 +131,7 @@ impl<'a> Tile<'a> {
 		let photo = photo(row.avatar.as_deref());
 		let swatches = [0xa2a9fe, 0x8fdbef, 0xf6b4d0, 0x7cdbbd, 0xffbf86];
 		let accent = swatches[(row.user.0 as usize) % swatches.len()];
-		let ring = ring_color(row.effect);
+		let ring = row.effect.accent();
 		let pixel_ring = row.style == SpeechStyle::Pixel && row.effect != SpeechEffect::Off;
 		let center = self.side as f32 * 0.5;
 		for y in 0..self.side {
@@ -255,30 +245,10 @@ impl<'a> Tile<'a> {
 	fn pixel_fx(&mut self, effect: SpeechEffect, time: f32) {
 		// Match the call preview's six-row sprites. A 21-cell canvas fits
 		// even a 75% zoom tile, leaving the eyes and mouth unobstructed.
-		let (sprite, count, highlight) = match effect {
-			SpeechEffect::Off => return,
-			SpeechEffect::Fire => (
-				[0b00100, 0b00110, 0b10110, 0b11111, 0b11111, 0b01110],
-				5,
-				0xffec76,
-			),
-			SpeechEffect::Electric => (
-				[0b00111, 0b01110, 0b11111, 0b00110, 0b01100, 0b01000],
-				3,
-				0xdefdff,
-			),
-			SpeechEffect::Hearts => (
-				[0b01010, 0b11111, 0b11111, 0b01110, 0b00100, 0],
-				3,
-				0xffddf1,
-			),
-			SpeechEffect::Orbit => (
-				[0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0],
-				3,
-				0xffffff,
-			),
+		let Some((sprite, count, highlight)) = effect.sprite() else {
+			return;
 		};
-		let tint = ring_color(effect);
+		let tint = effect.accent();
 		let frame = (time * 9.) as i32;
 		for n in 0..count {
 			let angle = if effect == SpeechEffect::Fire {
@@ -318,7 +288,7 @@ impl<'a> Tile<'a> {
 	}
 
 	fn minimal_fx(&mut self, effect: SpeechEffect, time: f32) {
-		let color = ring_color(effect);
+		let color = effect.accent();
 		for start in [time * 1.45, time * 1.45 + PI] {
 			let mut prev = polar(start, 13.1);
 			for n in 1..=9 {
@@ -336,13 +306,16 @@ impl<'a> Tile<'a> {
 		time: f32,
 		quality: Quality,
 	) {
-		if effect == SpeechEffect::Off {
+		if effect.draw_rim(style, time, quality, |a, b, size, rgb, alpha| {
+			self.stroke(a, b, size, rgb, alpha)
+		}) {
 			return;
 		}
 		match style {
 			SpeechStyle::Pixel => self.pixel_fx(effect, time),
 			SpeechStyle::Minimal => self.minimal_fx(effect, time),
 			SpeechStyle::Hd => self.hd_fx(effect, time, quality),
+			SpeechStyle::Neon => {}
 		}
 	}
 
@@ -351,7 +324,10 @@ impl<'a> Tile<'a> {
 		let sparks = quality == Quality::Ultra;
 
 		match effect {
-			SpeechEffect::Off => {}
+			SpeechEffect::Off
+			| SpeechEffect::Sakura
+			| SpeechEffect::Crystal
+			| SpeechEffect::Equalizer => {}
 			SpeechEffect::Fire => {
 				// The tongue sways sideways at its tip; the hot, brighter core stays low.
 				for k in 0..11 {

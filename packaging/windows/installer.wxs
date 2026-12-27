@@ -5,7 +5,7 @@
            Language="1046" Version="@VERSION@">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" />
     <Media Id="1" Cabinet="Nepocord.cab" EmbedCab="yes" />
-    <MajorUpgrade DowngradeErrorMessage="Já existe uma versão mais recente do Nepocord." />
+    <MajorUpgrade DowngradeErrorMessage="Este computador possui um Nepocord mais recente." />
     <Icon Id="nepocord.ico" SourceFile="packaging/windows/Nepocord.ico"/>
     <Property Id="ARPPRODUCTICON" Value="nepocord.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/setmeia76/nepocord" />
@@ -19,9 +19,10 @@
       </Directory>
       <Directory Id="ProgramMenuFolder">
         <Component Id="Launcher" Guid="2BC0A089-7C1A-4F0F-9D01-1ACED0167FBA" Win64="yes">
+          @EMPTY_FOLDERS@
           <Shortcut Id="StartNepocord" Name="Nepocord Rust Edition"
                     Target="[INSTALLDIR]nepocord.exe" WorkingDirectory="INSTALLDIR"
-                    Icon="nepocord.ico" IconIndex="0" />
+                    Icon="nepocord.ico" IconIndex="0">@SHORTCUT_PROPERTY@</Shortcut>
           <RegistryValue Root="HKCU" Key="Software\Nepocord\Rust" Name="Installed"
                          Value="1" Type="integer" KeyPath="yes" />
         </Component>

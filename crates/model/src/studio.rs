@@ -1,6 +1,8 @@
 //! Device-local presentation and sound choices. No microphone audio or presence content is saved.
 use serde::{Deserialize, Serialize};
 
+mod speech;
+
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SpeechEffect {
 	#[default]
@@ -9,6 +11,9 @@ pub enum SpeechEffect {
 	Electric,
 	Orbit,
 	Hearts,
+	Sakura,
+	Crystal,
+	Equalizer,
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -17,6 +22,7 @@ pub enum SpeechStyle {
 	#[default]
 	Hd,
 	Minimal,
+	Neon,
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,8 +82,15 @@ pub enum Motion {
 	PolarSky,
 	NeonHorizon,
 	Pulse333,
+	Sakura,
+	NightTrain,
+	SolarEclipse,
 }
 impl Motion {
+	pub fn is_illustrated(self) -> bool {
+		matches!(self, Self::Sakura | Self::NightTrain | Self::SolarEclipse)
+	}
+
 	pub fn is_pulse(self) -> bool {
 		matches!(self, Self::Pulse | Self::Pulse333)
 	}

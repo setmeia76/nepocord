@@ -232,6 +232,8 @@ pub fn toggle_self_voice(muted: bool, deafened: bool, deafen: bool) -> (bool, bo
 #[derive(Default)]
 pub struct State {
 	pub active: Option<Call>,
+	/// Only effect/style pairs from the current guild call, never raw status text.
+	pub(crate) speech: std::collections::BTreeMap<Id, model::studio::SpeechLook>,
 	/// Last released local request: service departure or local-only abandonment.
 	pub departed: Option<(Id, u64)>,
 	/// A hangup the gateway stopped waiting for. Discord never confirmed it, but nothing
@@ -433,6 +435,13 @@ impl StageCommand {
 	}
 }
 pub enum Event {
+	Speech {
+		guild: Id,
+		channel: Id,
+		request: u64,
+		user: Id,
+		look: model::studio::SpeechLook,
+	},
 	/// Gateway accepted the current local transport candidate, scoped to its attempt.
 	SessionConfirmed {
 		channel: Id,
@@ -858,6 +867,7 @@ impl ClientState {
 			self.voice.stage_invite_generation = self.voice.stage_invite_generation.wrapping_add(1);
 		}
 		self.voice.pending_dm_streams.clear();
+		self.voice.speech.clear();
 		self.voice.active = Some(Call {
 			channel,
 			guild,
@@ -923,6 +933,7 @@ impl ClientState {
 		// let a later rejoin skip the leave that makes its join a real one.
 		self.voice.departed = None;
 		let call = self.voice.active.as_mut()?;
+		self.voice.speech.clear();
 		call.request = request;
 		call.muted = muted;
 		Some(crate::Command::Voice(Command::Join {
@@ -934,6 +945,7 @@ impl ClientState {
 		}))
 	}
 	pub fn leave_call(&mut self) -> Option<crate::Command> {
+		self.voice.speech.clear();
 		self.voice.outgoing = None;
 		let call = self.voice.active.take()?;
 		self.voice.pending_dm_streams.clear();
@@ -1039,6 +1051,36 @@ impl ClientState {
 	}
 	pub fn apply_voice(&mut self, event: Event) {
 		match event {
+			Event::Speech {
+				guild,
+				channel,
+				request,
+				user,
+				look,
+			} => {
+				if self.auth != AuthState::Authenticated
+					|| !self.gateway_connected
+					|| self.demo
+					|| !self.can_view(channel)
+					|| self.user.as_ref().is_none_or(|me| me.id == user)
+					|| self.user_blocked(user) == Some(true)
+					|| self.user_ignored(user) == Some(true)
+					|| self.voice.active.as_ref().is_none_or(|call| {
+						call.channel != channel
+							|| call.guild != Some(guild)
+							|| call.request != request
+							|| call.phase == Phase::Failed
+							|| !call.participants.iter().any(|p| p.user == user)
+					}) {
+					return;
+				}
+				// Off also masks a previous marker while the member list catches up.
+				if self.voice.speech.len() < MAX_STAGE_PARTICIPANTS
+					|| self.voice.speech.contains_key(&user)
+				{
+					self.voice.speech.insert(user, look);
+				}
+			}
 			Event::RingFailed {
 				channel,
 				request,
@@ -1086,6 +1128,7 @@ impl ClientState {
 					&& call.guild.is_some()
 					&& call.phase != Phase::Failed
 				{
+					self.voice.speech.clear();
 					call.channel = channel;
 					self.voice.placed = Some((channel, request));
 					call.channel_started_at = None;
@@ -1436,6 +1479,9 @@ impl ClientState {
 				}
 				if guild != call.guild {
 					return;
+				}
+				if channel != Some(call.channel) {
+					self.voice.speech.remove(&user);
 				}
 				if own_id == Some(user) {
 					let was_invited = call.stage_invited();
@@ -2147,6 +2193,7 @@ impl ClientState {
 		}
 	}
 	pub fn disconnect_voice(&mut self, reason: &'static str) {
+		self.voice.speech.clear();
 		self.voice.outgoing = None;
 		self.voice.dm_calls.clear();
 		self.voice.dm_participants.clear();

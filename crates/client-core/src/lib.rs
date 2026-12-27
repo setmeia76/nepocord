@@ -3871,8 +3871,17 @@ impl State {
 					}
 				} else {
 					let kept_ranges = self.members.as_ref().map(|m| m.ranges.clone());
+					let refresh_speech =
+						list.freshness == Freshness::Fresh
+							&& !self.voice.speech.is_empty()
+							&& self.voice.active.as_ref().is_some_and(|call| {
+								call.guild.is_some() && call.guild == list.guild
+							});
 					for slot in list.slots.iter().flatten() {
 						if let MemberSlot::Person(member) = slot {
+							if refresh_speech {
+								self.voice.speech.remove(&member.user.id);
+							}
 							self.timeline.apply_author_membership(
 								member.user.id,
 								&member.roles,

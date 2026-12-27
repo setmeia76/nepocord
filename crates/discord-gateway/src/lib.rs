@@ -2417,7 +2417,7 @@ async fn run_session(
 									"THREAD_MEMBER_LIST_UPDATE" => {
 										if let Some(active) = &mut active_members {
 											match active.thread_update(packet.d.get().as_bytes()) {
-												Ok(true) => { emit(Event::Members(active.snapshot(Freshness::Fresh)))?; members_deadline = None; }
+												Ok(true) => { calls.speech_snapshot(active); emit(Event::Members(active.snapshot(Freshness::Fresh)))?; members_deadline = None; }
 												Ok(false) => {}
 												Err(_) => { active.clear_presence(); active.slots.clear(); active.synced = false; emit(Event::Members(active.snapshot(Freshness::Unavailable)))?; members_deadline = None; }
 											}
@@ -2450,7 +2450,7 @@ async fn run_session(
 												Ok(_) => member_diagnostics.record("reply: incremental operations only; no SYNC"),
 											}
 											match decoded.map_err(|_|Failure::Protocol).and_then(|update|active.update(update)) {
-												Ok(true)=>{member_diagnostics.record(if active.synced {"snapshot synchronized"} else {"snapshot still awaiting populated SYNC"});let freshness=if active.synced && !active.awaiting_sync {Freshness::Fresh}else{Freshness::Loading};emit(Event::Members(active.snapshot(freshness)))?;if active.awaiting_sync {members_deadline.get_or_insert(Instant::now()+Duration::from_secs(15));} else {members_deadline=None;}},
+												Ok(true)=>{member_diagnostics.record(if active.synced {"snapshot synchronized"} else {"snapshot still awaiting populated SYNC"});let freshness=if active.synced && !active.awaiting_sync {Freshness::Fresh}else{Freshness::Loading};if freshness == Freshness::Fresh { calls.speech_snapshot(active); } emit(Event::Members(active.snapshot(freshness)))?;if active.awaiting_sync {members_deadline.get_or_insert(Instant::now()+Duration::from_secs(15));} else {members_deadline=None;}},
 												Ok(false)=>{},
 												Err(_)=>{member_diagnostics.record("member update rejected; retaining last valid snapshot and scheduling retry");active.awaiting_sync=true;let freshness=if active.synced {Freshness::Stale}else{Freshness::Loading};emit(Event::Members(active.snapshot(freshness)))?;members_deadline.get_or_insert(Instant::now()+Duration::from_secs(15));}
 											}
@@ -2460,6 +2460,7 @@ async fn run_session(
 										if let Ok(update)=discord_protocol::presence::decode(packet.d.get().as_bytes()) {
 											if update.guild.is_none() { direct_presence.push(update,Instant::now()); }
 											else {
+												if let Some(event) = calls.speech_update(&update, active_members.as_ref()) { emit(event)?; }
 												shared_presence.push(update.clone(),Instant::now());
 												if let Some(active)=&mut active_members && active.synced { active.presence(update,Instant::now()); }
 											}

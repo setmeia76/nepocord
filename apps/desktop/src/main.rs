@@ -5618,9 +5618,14 @@ impl Desktop {
 		}
 		self.messaging.clear_avatars();
 	}
-	fn reclaim_artwork_memory(&mut self) {
+	fn reclaim_artwork_memory(&mut self, discarded: usize) {
 		// Return freed heap pages promptly after large idle artwork or animation evictions.
-		if self.messaging.take_freed_memory_bytes() >= 4 * 1024 * 1024 {
+		if self
+			.messaging
+			.take_freed_memory_bytes()
+			.saturating_add(discarded)
+			>= 4 * 1024 * 1024
+		{
 			platform::memory::release_freed_memory();
 		}
 	}
@@ -5701,6 +5706,15 @@ impl Desktop {
 				ctx.request_repaint();
 			}
 			self.messaging.image_cache_usage = worker.usage();
+		}
+		self.poll_avatar_results(ctx, true);
+	}
+	fn poll_avatar_results(&mut self, ctx: &egui::Context, visible: bool) -> usize {
+		let mut discarded = 0usize;
+		if let Some(worker) = &mut self.avatars {
+			if !visible {
+				worker.cancel_hidden_media();
+			}
 			for _ in 0..32 {
 				let Some(result) = worker.poll() else {
 					break;
@@ -5723,7 +5737,20 @@ impl Desktop {
 					.accept(&result.key, result.image.as_ref())
 				{
 					self.overlay_sample.call = None;
-					ctx.request_repaint();
+					// Hidden passes update the overlay later in this same logic tick.
+					if visible {
+						ctx.request_repaint();
+					}
+				}
+				if !visible {
+					// No UI pass drains the bounded decode channel while minimized.
+					// Drop pixels (and their byte permits) without uploading textures,
+					// and make the final result retryable after the window returns.
+					if stage == avatars::DecodeStage::Settled && !worker.has_inflight(&result.key) {
+						self.messaging.cancel_avatar_request(&result.key);
+					}
+					discarded = discarded.saturating_add(result.discard());
+					continue;
 				}
 				self.messaging
 					.accept_avatar(ctx, result.key.clone(), result.image);
@@ -5737,6 +5764,7 @@ impl Desktop {
 				}
 			}
 		}
+		discarded
 	}
 	fn poll_voice(&mut self, ctx: &egui::Context) {
 		if let Some(command) =
@@ -7230,11 +7258,12 @@ impl eframe::App for Desktop {
 			|| ctx.input(|input| input.viewport().visible() == Some(false))
 		{
 			// UI normally releases these after paint, which will not run until the window returns.
+			let discarded = self.poll_avatar_results(ctx, false);
 			let now = std::time::Instant::now();
 			if let Some(at) = self.messaging.release_hidden_artwork(now) {
 				ctx.request_repaint_after(at.saturating_duration_since(now));
 			}
-			self.reclaim_artwork_memory();
+			self.reclaim_artwork_memory(discarded);
 		}
 		// The hide command lands after this frame, so the flag leads reported visibility.
 		// Occlusion can occur during macOS fullscreen transitions; it is not a request
@@ -8319,7 +8348,7 @@ impl eframe::App for Desktop {
 					worker.cancel(&key);
 				}
 			}
-			self.reclaim_artwork_memory();
+			self.reclaim_artwork_memory(0);
 			if let Some(delay) = self.messaging.take_animation_paint_only()
 				&& let Some(presenter) = paint_only_requester(frame)
 			{

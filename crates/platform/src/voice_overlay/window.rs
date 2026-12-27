@@ -791,12 +791,20 @@ mod tests {
 
 	#[test]
 	fn animations_stay_in_avatar_tile_and_use_premultiplied_alpha() {
-		for style in [SpeechStyle::Pixel, SpeechStyle::Hd, SpeechStyle::Minimal] {
+		for style in [
+			SpeechStyle::Pixel,
+			SpeechStyle::Hd,
+			SpeechStyle::Minimal,
+			SpeechStyle::Neon,
+		] {
 			for effect in [
 				SpeechEffect::Fire,
 				SpeechEffect::Electric,
 				SpeechEffect::Orbit,
 				SpeechEffect::Hearts,
+				SpeechEffect::Sakura,
+				SpeechEffect::Crystal,
+				SpeechEffect::Equalizer,
 			] {
 				for side in [23usize, 30, 38, 45, 75, 150] {
 					let width = side + 18;

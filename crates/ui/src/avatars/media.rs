@@ -566,6 +566,9 @@ pub(crate) struct MediaLibrary {
 	clock: u64,
 	swept_pass: u64,
 	viewer_painted: bool,
+	/// Only a rendered viewer or a newly arrived viewer image can leave viewer
+	/// pixels to clean up. Do not walk all chat slots on every animation frame.
+	pub(super) viewer_release: Option<Instant>,
 	/// Renditions the chat took back from the viewer this frame, rebalanced at its end.
 	returned: Vec<(Source, Motion, Size)>,
 	active_animations: Vec<Source>,
@@ -820,6 +823,9 @@ impl MediaLibrary {
 				pool
 			}
 		};
+		if lane == Lane::Viewer {
+			self.viewer_release = Some(Instant::now() + super::IDLE_FRAMES);
+		}
 		self.evict(pool, (&source, motion, size));
 		true
 	}
@@ -905,6 +911,7 @@ impl MediaLibrary {
 		if lane == Lane::Viewer {
 			held.lane = Lane::Viewer;
 			held.viewer_pass = swept;
+			self.viewer_release = Some(now + super::IDLE_FRAMES);
 		}
 		let pool = held.pool();
 		self.evict(pool, (&source, motion, size));
@@ -985,11 +992,14 @@ impl MediaLibrary {
 		}
 	}
 
-	/// Once per frame after painting: a closed viewer releases its full-size pixels at once.
-	pub(super) fn end_frame(&mut self) -> usize {
+	/// A closed viewer releases its full-size pixels at once. Return the number
+	/// of bytes released and whether any rendition entered the inline pool.
+	pub(super) fn end_frame(&mut self) -> (usize, bool) {
 		let mut freed = 0usize;
 		let mut returned = std::mem::take(&mut self.returned);
-		if !std::mem::take(&mut self.viewer_painted) {
+		if std::mem::take(&mut self.viewer_painted) {
+			self.viewer_release = Some(Instant::now() + super::IDLE_FRAMES);
+		} else if self.viewer_release.take().is_some() {
 			for (source, slot) in &mut self.slots {
 				slot.held.retain_mut(|held| {
 					if held.lane == Lane::Inline {
@@ -1007,6 +1017,7 @@ impl MediaLibrary {
 			}
 		}
 		// Rebalanced only now, so no eviction shifts the indices a paint is still using.
+		let returned_inline = !returned.is_empty();
 		for (source, motion, size) in returned {
 			let pool = self
 				.slots
@@ -1016,13 +1027,13 @@ impl MediaLibrary {
 				self.evict(pool, (&source, motion, size));
 			}
 		}
-		freed
+		(freed, returned_inline)
 	}
 
 	/// Inline animations not played for `IDLE_FRAMES` (scrolled away, or shown in an unfocused
 	/// window) fall back to their still, freeing the decoded frames and playback texture. The
 	/// frames are requested again once the rendition can play. Entire inline renditions expire
-	/// after a minute without painting, even when the still pool has not filled.
+	/// after IDLE_TEXTURES without painting, even when the still pool has not filled.
 	pub(super) fn release_idle(&mut self, now: Instant) -> usize {
 		let mut freed = 0usize;
 		for slot in self.slots.values_mut() {
@@ -1122,6 +1133,9 @@ impl MediaLibrary {
 			return;
 		}
 		self.swept_pass = pass;
+		if self.viewer_release.is_none() {
+			return;
+		}
 		for slot in self.slots.values_mut() {
 			slot.held
 				.retain(|held| held.lane == Lane::Inline || held.painted_pass + 1 >= pass);
@@ -1441,6 +1455,8 @@ mod retention_tests {
 			}
 		}
 		library.slots.get_mut(&viewer.source).unwrap().held[0].lane = Lane::Viewer;
+		library.viewer_painted = true;
+		library.end_frame();
 		drop(library.texture(&visible.source, 0, &ctx, false, false, Lane::Inline));
 		library.release_idle(Instant::now());
 		assert!(library.texture_id(&visible).is_some());
@@ -1454,7 +1470,7 @@ mod retention_tests {
 		assert!(library.texture_id(&visible).is_none());
 		assert!(library.texture_id(&viewer).is_some());
 		assert!(library.next_release().is_none());
-		assert!(library.end_frame() >= 512 * 288 * 4);
+		assert!(library.end_frame().0 >= 512 * 288 * 4);
 		assert_eq!(
 			library.bytes(),
 			0,
@@ -1994,6 +2010,7 @@ impl Avatars {
 		self.media.slot(&source).wants_blur = true;
 		#[cfg(any(test, feature = "demo"))]
 		if demo {
+			self.idle_sweep = super::IdleSweep::Dirty;
 			self.media.accept_demo(ui.ctx(), &rendition);
 			if let Some(blurred) = self.media.slot(&source).blurred.clone() {
 				paint_texture(ui, &blurred, rect, radius, cover, Color32::WHITE);
@@ -2085,6 +2102,7 @@ impl Avatars {
 			.want(&source, may_animate && !demo, size, lane, now);
 		#[cfg(any(test, feature = "demo"))]
 		let choice = if demo && choice.quality != Quality::Full {
+			self.idle_sweep = super::IdleSweep::Dirty;
 			self.media.accept_demo(ui.ctx(), &want);
 			self.media.want(&source, false, size, lane, now).1
 		} else {

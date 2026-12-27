@@ -17,27 +17,22 @@ fn fits(status: &str) -> bool {
 
 impl MessagingUi {
 	pub(crate) fn speech_controls(&mut self, ui: &mut egui::Ui, state: &State) {
-		design::group(ui, "Efeitos ao falar", |ui| {
-			design::label(ui, "Meu efeito na chamada e no overlay");
-			ui.horizontal_wrapped(|ui| {
-				ui.spacing_mut().item_spacing = egui::vec2(6., 6.);
-				for (effect, name) in [
-					(Fx::Off, "Sem efeito"),
-					(Fx::Fire, "Fogo"),
-					(Fx::Electric, "Raios"),
-					(Fx::Orbit, "Órbita"),
-					(Fx::Hearts, "Corações"),
-				] {
-					let kind = if self.studio.speech_effect == effect {
-						design::ButtonKind::Primary
-					} else {
-						design::ButtonKind::Outline
-					};
-					if design::button(ui, name, kind).clicked() {
-						self.studio.speech_effect = effect;
-					}
-				}
-			});
+		design::group(ui, "speech-section", |ui| {
+			design::label(ui, "speech-choice");
+			crate::studio::choices(
+				ui,
+				&mut self.studio.speech_effect,
+				&[
+					(Fx::Off, "speech-off"),
+					(Fx::Fire, "speech-fire"),
+					(Fx::Electric, "speech-electric"),
+					(Fx::Orbit, "speech-orbit"),
+					(Fx::Hearts, "speech-hearts"),
+					(Fx::Sakura, "speech-sakura"),
+					(Fx::Crystal, "speech-crystal"),
+					(Fx::Equalizer, "speech-equalizer"),
+				],
+			);
 			ui.add_space(8.);
 			design::label(ui, "speech-style");
 			crate::studio::choices(
@@ -47,6 +42,7 @@ impl MessagingUi {
 					(SpeechStyle::Pixel, "speech-pixel"),
 					(SpeechStyle::Hd, "speech-hd"),
 					(SpeechStyle::Minimal, "speech-minimal"),
+					(SpeechStyle::Neon, "speech-neon"),
 				],
 			);
 			if let Some(user) = state.user.as_ref() {
@@ -76,7 +72,7 @@ impl MessagingUi {
 						);
 					}
 					ui.add_space(5.);
-					design::label(ui, "Prévia ao falar");
+					design::label(ui, "speech-preview");
 				});
 				ui.add_space(6.);
 			}
@@ -130,11 +126,8 @@ impl MessagingUi {
 			return;
 		}
 		design::card_divider(ui);
-		design::label(ui, "Compartilhar pelo status");
-		design::hint(
-			ui,
-			"O marcador fica visível no Discord, inclusive no app oficial. Quem receber seu status no Nepocord compatível poderá ver o efeito. Editar ou expirar o status encerra o compartilhamento.",
-		);
+		design::label(ui, "speech-sharing");
+		design::hint(ui, "speech-sharing-help");
 		if !include_profile && state.personal_owner() {
 			design::hint(
 				ui,
@@ -173,7 +166,7 @@ impl MessagingUi {
 							if profile.is_some() {
 								"Compartilhar visual"
 							} else {
-								"Compartilhar efeito"
+								"speech-share"
 							},
 							design::ButtonKind::Primary,
 						)
@@ -186,7 +179,7 @@ impl MessagingUi {
 			if marked
 				&& ui
 					.add_enabled_ui(connected && fits(&base), |ui| {
-						design::button(ui, "Remover do status", design::ButtonKind::Outline)
+						design::button(ui, "speech-remove", design::ButtonKind::Outline)
 					})
 					.inner
 					.clicked()
@@ -223,19 +216,21 @@ pub(super) fn speak_art(ui: &egui::Ui, rect: egui::Rect, look: SpeechLook, quali
 	} else {
 		step
 	};
-	ui.ctx()
-		.request_repaint_after(std::time::Duration::from_millis(step));
-	let t = ui.input(|i| (i.time % 60.) as f32);
+	let focused = ui.input(|i| i.focused);
+	if focused {
+		ui.ctx()
+			.request_repaint_after(std::time::Duration::from_millis(step));
+	}
+	let t = if focused {
+		ui.input(|i| (i.time % 60.) as f32)
+	} else {
+		0.
+	};
 	let phase = (t * 1000. / step as f32).floor() * step as f32 * 0.001;
 	let p = ui.painter();
 	let radial = |a: f32, r: f32| center + vec2(a.cos(), a.sin()) * r;
-	let tint = match effect {
-		Fx::Fire => C::from_rgb(255, 129, 55),
-		Fx::Electric => C::from_rgb(112, 188, 255),
-		Fx::Orbit => C::from_rgb(171, 128, 255),
-		Fx::Hearts => C::from_rgb(255, 111, 168),
-		Fx::Off => return,
-	};
+	let color = |rgb: u32| C::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+	let tint = color(effect.accent());
 	if style == SpeechStyle::Minimal {
 		p.circle_stroke(center, radius - 0.8, Stroke::new(1.5, tint));
 		for n in [0., 0.5] {
@@ -262,6 +257,22 @@ pub(super) fn speak_art(ui: &egui::Ui, rect: egui::Rect, look: SpeechLook, quali
 		);
 	}
 	p.circle_stroke(center, radius - 0.7, Stroke::new(1.7, tint));
+	// Keep larger call portraits inside their row's padding.
+	let scale = (radius / 10.).min(3.);
+	let point = |(x, y): (f32, f32)| {
+		let v = vec2(x, y);
+		center + v * scale + v.normalized() * (radius - scale * 10.)
+	};
+	if effect.draw_rim(style, phase, quality, |a, b, width, rgb, alpha| {
+		let tint = color(rgb).gamma_multiply(alpha);
+		if a == b {
+			p.circle_filled(point(a), width * scale * 0.5, tint);
+		} else {
+			p.line_segment([point(a), point(b)], Stroke::new(width * scale, tint));
+		}
+	}) {
+		return;
+	}
 	match effect {
 		Fx::Fire => {
 			for n in 0..9 {
@@ -335,7 +346,7 @@ pub(super) fn speak_art(ui: &egui::Ui, rect: egui::Rect, look: SpeechLook, quali
 				));
 			}
 		}
-		Fx::Off => {}
+		Fx::Off | Fx::Sakura | Fx::Crystal | Fx::Equalizer => {}
 	}
 }
 
@@ -381,29 +392,10 @@ fn pixel_sprites(
 		}
 	}
 	let frame = (t * 9.) as i32;
-	let (sprite, count, highlight) = match fx {
-		Fx::Fire => (
-			[0b00100, 0b00110, 0b10110, 0b11111, 0b11111, 0b01110],
-			5,
-			C::from_rgb(255, 236, 118),
-		),
-		Fx::Electric => (
-			[0b00111, 0b01110, 0b11111, 0b00110, 0b01100, 0b01000],
-			3,
-			C::from_rgb(222, 253, 255),
-		),
-		Fx::Hearts => (
-			[0b01010, 0b11111, 0b11111, 0b01110, 0b00100, 0],
-			3,
-			C::from_rgb(255, 221, 241),
-		),
-		Fx::Orbit => (
-			[0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0],
-			3,
-			C::WHITE,
-		),
-		Fx::Off => return,
+	let Some((sprite, count, rgb)) = fx.sprite() else {
+		return;
 	};
+	let highlight = C::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
 	for n in 0..count {
 		let a = if fx == Fx::Fire {
 			TAU * (0.57 + n as f32 * 0.09)

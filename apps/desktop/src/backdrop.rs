@@ -26,6 +26,22 @@ fn stream(mode: Motion) -> Option<&'static [u8]> {
 	}
 }
 
+fn illustration(mode: Motion) -> Option<ColorImage> {
+	let bytes: &[u8] = match mode {
+		Motion::Sakura => include_bytes!("../../../assets/ambience/sakura.jpg"),
+		Motion::NightTrain => include_bytes!("../../../assets/ambience/rain.jpg"),
+		Motion::SolarEclipse => include_bytes!("../../../assets/ambience/eclipse.jpg"),
+		_ => return None,
+	};
+	let rgb = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
+		.ok()?
+		.into_rgb8();
+	Some(ColorImage::from_rgb(
+		[rgb.width() as usize, rgb.height() as usize],
+		&rgb,
+	))
+}
+
 struct Film {
 	decoder: Decoder,
 	data: &'static [u8],
@@ -78,6 +94,7 @@ pub(super) struct Backdrop {
 	texture: Option<TextureHandle>,
 	film: Option<Film>,
 	pending: Option<oneshot::Receiver<Option<(Film, ColorImage)>>>,
+	still: Option<oneshot::Receiver<Option<ColorImage>>>,
 	next: Option<Instant>,
 	failed: bool,
 	#[cfg(target_os = "windows")]
@@ -95,6 +112,32 @@ impl Backdrop {
 					Some(ctx.load_texture("nepocord-backdrop", image, TextureOptions::LINEAR))
 			}
 		}
+	}
+
+	// A theme change drops the receiver. Late results can never replace another
+	// theme's texture, even when the user switches back to the original theme.
+	fn load_still(&mut self, runtime: &Runtime, ctx: &egui::Context) {
+		if self.texture.is_some() || self.failed {
+			return;
+		}
+		if let Some(rx) = &mut self.still {
+			match rx.try_recv() {
+				Ok(Some(image)) => self.upload(ctx, image),
+				Err(oneshot::error::TryRecvError::Empty) => return,
+				_ => self.failed = true,
+			}
+			self.still = None;
+			return;
+		}
+		let mode = self.mode;
+		let wake = ctx.clone();
+		let (tx, rx) = oneshot::channel();
+		self.still = Some(rx);
+		runtime.spawn_blocking(move || {
+			if !tx.is_closed() && tx.send(illustration(mode)).is_ok() {
+				wake.request_repaint();
+			}
+		});
 	}
 
 	fn video(&mut self, runtime: &Runtime, ctx: &egui::Context, economy: bool) {
@@ -176,7 +219,9 @@ impl Backdrop {
 				..Default::default()
 			};
 		}
-		if mode.is_clip() {
+		if mode.is_illustrated() {
+			self.load_still(runtime, ctx);
+		} else if mode.is_clip() {
 			if visible {
 				self.video(runtime, ctx, p.economy);
 			} else {
@@ -396,6 +441,32 @@ mod music {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn illustrated_scenes_decode_and_release_the_previous_texture() {
+		let runtime = Runtime::new().unwrap();
+		let ctx = egui::Context::default();
+		let mut backdrop = Backdrop::default();
+		let mut prefs = Preferences::default();
+		for motion in [Motion::NightTrain, Motion::Sakura, Motion::SolarEclipse] {
+			prefs.motion = motion;
+			backdrop.poll(&runtime, &ctx, prefs, true, true);
+			assert!(backdrop.texture.is_none() && backdrop.still.is_some());
+			let image = runtime
+				.block_on(backdrop.still.take().unwrap())
+				.unwrap()
+				.unwrap();
+			let [w, h] = image.resolution();
+			assert!(w > h && w * h <= 1920 * 1080);
+			backdrop.upload(&ctx, image);
+			let id = backdrop.texture.as_ref().unwrap().id();
+			backdrop.poll(&runtime, &ctx, prefs, true, false);
+			assert_eq!(backdrop.texture.as_ref().unwrap().id(), id);
+			assert!(backdrop.still.is_none() && backdrop.pending.is_none());
+		}
+		backdrop.poll(&runtime, &ctx, prefs, false, false);
+		assert!(backdrop.texture.is_none() && backdrop.still.is_none());
+	}
+
 	#[test]
 	fn background_work_stops_when_paused_or_disabled() {
 		let runtime = Runtime::new().unwrap();

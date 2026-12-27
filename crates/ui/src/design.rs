@@ -977,6 +977,9 @@ fn resolved_colors(dark: bool, variant: Variant) -> Palette {
 	if crate::ambience::pulse_333_active() {
 		return crate::ambience::pulse_333_palette();
 	}
+	if let Some(palette) = illustrated_palette(crate::ambience::palette_mode()) {
+		return palette;
+	}
 	let mut palette = builtin_colors(dark, variant);
 	let mut themed_accent = false;
 	if let Some(palettes) = EXTENSION_THEME.get() {
@@ -997,15 +1000,51 @@ pub use crate::ambience::{
 pub fn animate(ctx: &egui::Context, mut p: model::studio::Preferences) {
 	let next = (p.high_contrast, p.reduce_motion);
 	let changed = ACCESS.replace(next) != next;
-	let was_dark = crate::ambience::pulse_333_active();
+	let previous_palette = crate::ambience::palette_mode();
 	if p.high_contrast || p.reduce_motion {
 		p.motion = model::studio::Motion::Off;
 	}
 	crate::ambience::animate(ctx, p);
-	if changed || was_dark != crate::ambience::pulse_333_active() {
+	if changed || previous_palette != crate::ambience::palette_mode() {
 		apply(ctx);
 		ctx.request_repaint();
 	}
+}
+
+// These overrides live only for the duration of the scene. Do not change the
+// stored server theme, primary color or the active extension.
+fn illustrated_palette(mode: model::studio::Motion) -> Option<Palette> {
+	use model::studio::Motion;
+	let [base, rail, chat, raised, accent, link, muted] = match mode {
+		Motion::Sakura => [
+			0x141427, 0x1e1d36, 0x24223f, 0x33304e, 0xffadbf, 0xd3c0ff, 0xc2bdd9,
+		],
+		Motion::NightTrain => [
+			0x05151c, 0x0c232a, 0x102a32, 0x173841, 0x69eadb, 0xffcf89, 0xa4c8c9,
+		],
+		Motion::SolarEclipse => [
+			0x170e0e, 0x221614, 0x291c19, 0x3b2823, 0xffb460, 0xffcc92, 0xd6b9ac,
+		],
+		_ => return None,
+	};
+	let mut p = builtin_colors(true, Variant::Eclipse);
+	p.base = rgb(base);
+	p.sidebar = rgb(rail);
+	p.surface = p.sidebar;
+	p.chat = rgb(chat);
+	p.canvas = p.chat;
+	p.raised = rgb(raised);
+	p.accent = rgb(accent);
+	p.accent_text = p.base;
+	p.link = rgb(link);
+	p.muted = rgb(muted);
+	p.hover = mix(p.raised, p.accent, 0.09);
+	p.selected = mix(p.raised, p.accent, 0.21);
+	p.border = mix(p.raised, p.muted, 0.26);
+	p.mention_bg = mix(p.chat, p.accent, 0.19);
+	p.mention_text = mix(p.accent, Color32::WHITE, 0.48);
+	p.backdrop = None;
+	Some(p)
 }
 
 fn contrast_palette(dark: bool) -> Palette {

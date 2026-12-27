@@ -1797,12 +1797,7 @@ impl MessagingUi {
 		&mut self,
 		now: std::time::Instant,
 	) -> Option<std::time::Instant> {
-		let at = self.avatars.next_idle_release()?;
-		if at > now {
-			return Some(at);
-		}
-		self.avatars.release_idle(now);
-		self.avatars.next_idle_release()
+		self.avatars.release_hidden(now)
 	}
 	pub fn accept_gif_animation(&mut self, key: String, frames: GifFrames) {
 		self.avatars.accept_animation(key, frames);

@@ -77,6 +77,14 @@ struct AvatarKey {
 	used: u64,
 }
 
+#[derive(Default, Clone, Copy)]
+enum IdleSweep {
+	#[default]
+	Dirty,
+	// No deadline means even the last offscreen image has been released.
+	Checked(Option<Instant>),
+}
+
 #[derive(Default)]
 pub(crate) struct Avatars {
 	pub animate_gifs: bool,
@@ -119,6 +127,9 @@ pub(crate) struct Avatars {
 	next_paint_only: Option<Duration>,
 	active_animations: Vec<String>,
 	freed_bytes: usize,
+	/// Painting only moves deadlines later. Insertions invalidate this lower
+	/// bound so newly decoded animations can always expire ahead of stills.
+	idle_sweep: IdleSweep,
 	frame_id: u64,
 	viewport_pending: HashMap<String, u64>,
 	cancelled_requests: Vec<String>,
@@ -362,6 +373,7 @@ impl Avatars {
 		self.freed_bytes = self.freed_bytes.saturating_add(freed);
 	}
 	pub fn accept_animation(&mut self, key: String, frames: GifFrames) {
+		self.idle_sweep = IdleSweep::Dirty;
 		self.effect_decoding.remove(&key);
 		self.viewport_pending.remove(&key);
 		if key.starts_with("media:") {
@@ -520,11 +532,17 @@ impl Avatars {
 			self.touch_viewport_pending(&key);
 		}
 	}
+	fn finish_viewer_frame(&mut self) {
+		let (viewer_freed, returned_inline) = self.media.end_frame();
+		if returned_inline {
+			self.idle_sweep = IdleSweep::Dirty;
+		}
+		self.freed_bytes = self.freed_bytes.saturating_add(viewer_freed);
+	}
 	/// Drained once per frame after the UI pass.
 	pub fn take_requests(&mut self) -> Vec<String> {
-		let viewer_freed = self.media.end_frame();
-		self.freed_bytes = self.freed_bytes.saturating_add(viewer_freed);
-		self.release_idle(Instant::now());
+		self.finish_viewer_frame();
+		self.sweep_if_due(Instant::now());
 		let current = self.frame_id;
 		let mut stale = Vec::new();
 		self.viewport_pending.retain(|key, last_seen| {
@@ -620,6 +638,26 @@ impl Avatars {
 		}
 		freed = freed.saturating_add(self.media.release_idle(now));
 		self.freed_bytes = self.freed_bytes.saturating_add(freed);
+		self.idle_sweep = IdleSweep::Checked(self.earliest_expiry());
+	}
+	fn sweep_if_due(&mut self, now: Instant) {
+		match self.idle_sweep {
+			IdleSweep::Checked(None) => return,
+			IdleSweep::Checked(Some(at)) if now < at => return,
+			_ => self.release_idle(now),
+		}
+	}
+	pub(super) fn release_hidden(&mut self, now: Instant) -> Option<Instant> {
+		// No rendered passes in the tray. Keep the viewer open, but retire its
+		// full-size pixels after a grace period and reload them on restore.
+		if self.media.viewer_release.is_some_and(|at| now >= at) {
+			self.finish_viewer_frame();
+		}
+		self.sweep_if_due(now);
+		self.next_idle_release()
+			.into_iter()
+			.chain(self.media.viewer_release)
+			.min()
 	}
 	pub(crate) fn sync_pass(&mut self, pass: u64) {
 		if self.last_pass != Some(pass) {
@@ -713,7 +751,13 @@ impl Avatars {
 		}
 		(true, next)
 	}
-	pub(super) fn next_idle_release(&self) -> Option<Instant> {
+	fn next_idle_release(&self) -> Option<Instant> {
+		match self.idle_sweep {
+			IdleSweep::Dirty => self.earliest_expiry(),
+			IdleSweep::Checked(at) => at,
+		}
+	}
+	fn earliest_expiry(&self) -> Option<Instant> {
 		self.animations
 			.values()
 			.map(|animation| animation.played + IDLE_FRAMES)
@@ -948,6 +992,7 @@ impl Avatars {
 		texture
 	}
 	pub fn accept(&mut self, ctx: &egui::Context, key: String, image: Option<ColorImage>) {
+		self.idle_sweep = IdleSweep::Dirty;
 		if key.starts_with("media:") {
 			if let Some(rendition) = media::Rendition::parse(&key) {
 				let animated_still = rendition.motion == media::Motion::Animated && image.is_some();
@@ -2399,6 +2444,67 @@ fn synthetic_gif(gif: &model::Gif) -> ColorImage {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn optimization_idle_sweep_tracks_new_frames_ahead_of_stills() {
+		let ctx = egui::Context::default();
+		let mut avatars = Avatars::default();
+		avatars.set_animation(true);
+		let key = "anim:sticker-2-4";
+		avatars.request(key.into());
+		avatars.take_requests();
+		let still = ColorImage::filled([32, 32], egui::Color32::WHITE);
+		avatars.accept(&ctx, key.into(), Some(still.clone()));
+		avatars.take_requests();
+		let still_expiry = avatars.next_idle_release().unwrap();
+		// A full animation may arrive long after its first preview was painted.
+		let frame = (Duration::from_millis(100), std::sync::Arc::new(still));
+		avatars.accept_animation(key.into(), vec![frame.clone(), frame]);
+		avatars.take_requests();
+		let frame_expiry = avatars.next_idle_release().unwrap();
+		assert!(frame_expiry < still_expiry);
+		assert_eq!(avatars.release_hidden(frame_expiry), Some(still_expiry));
+		assert!(avatars.animations.is_empty());
+		assert!(avatars.texture_id(key).is_some());
+		assert!(avatars.release_hidden(still_expiry).is_none());
+		assert!(avatars.texture_id(key).is_none());
+	}
+
+	#[test]
+	fn optimization_hidden_viewer_releases_pixels_and_reloads_on_restore() {
+		let ctx = egui::Context::default();
+		let mut avatars = Avatars::default();
+		let media = model::EmbedMedia {
+			url: Some("https://cdn.discordapp.com/attachments/1/2/photo.png".into()),
+			width: 4096,
+			height: 2048,
+			..Default::default()
+		};
+		let paint = |avatars: &mut Avatars| {
+			ctx.run_ui(Default::default(), |ui| {
+				avatars.show_media(ui, &media, egui::vec2(100.0, 80.0), false, Surface::Viewer);
+			})
+			.drop_without_applying_deltas();
+			avatars.take_requests()
+		};
+		let key = paint(&mut avatars).pop().unwrap();
+		avatars.accept(
+			&ctx,
+			key.clone(),
+			Some(ColorImage::filled([128, 64], egui::Color32::WHITE)),
+		);
+		assert!(paint(&mut avatars).is_empty());
+		let at = avatars.media.viewer_release.unwrap();
+		assert_eq!(
+			avatars.release_hidden(at - Duration::from_millis(1)),
+			Some(at)
+		);
+		assert!(avatars.texture_id(&key).is_some());
+		assert_eq!(avatars.release_hidden(at), None);
+		assert!(avatars.texture_id(&key).is_none());
+		assert_eq!(avatars.take_freed_bytes(), 128 * 64 * 4);
+		assert_eq!(paint(&mut avatars), [key]);
+	}
+
 	#[test]
 	fn idle_artwork_expires_without_evicting_visible_images_and_reloads() {
 		let ctx = egui::Context::default();

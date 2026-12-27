@@ -27,6 +27,9 @@ const ANIMATION_CANVAS: u32 = 2048;
 const ANIMATION_ALLOC: u64 = 3 * 2048 * 2048 * 4;
 const QUEUED: usize = 1024;
 const RESULT_BYTES: usize = 128 * 1024 * 1024;
+// A non-zero egui deadline batches completions and avoids the second immediate
+// layout pass that every request_repaint() would otherwise schedule.
+const IMAGE_BATCH_DELAY: Duration = Duration::from_millis(8);
 fn is_animated_key(key: &str) -> bool {
 	key.starts_with("anim:")
 		|| Cosmetic::parse(key).is_some_and(Cosmetic::animated)
@@ -321,6 +324,21 @@ pub struct AvatarResult {
 }
 
 impl AvatarResult {
+	/// Count just the pixel buffers this discarded result releases, even when
+	/// multiple frame references share one allocation.
+	pub(crate) fn discard(self) -> usize {
+		let mut freed = self
+			.image
+			.as_ref()
+			.map_or(0, |image| size_of_val(image.pixels()));
+		for (_, frame) in self.frames {
+			if let Some(image) = Arc::into_inner(frame) {
+				freed = freed.saturating_add(size_of_val(image.pixels()));
+			}
+		}
+		freed
+	}
+
 	fn bytes(&self) -> usize {
 		// egui hides the buffer's capacity; every decoder here builds an exactly sized one.
 		let pixels = |image: &egui::ColorImage| size_of_val(image.pixels());
@@ -378,7 +396,7 @@ impl ResultSender {
 		if self.send.send(result).await.is_err() {
 			return false;
 		}
-		self.wake.request_repaint();
+		self.wake.request_repaint_after(IMAGE_BATCH_DELAY);
 		true
 	}
 
@@ -395,7 +413,7 @@ impl ResultSender {
 		if self.send.try_send(result).is_err() {
 			return false;
 		}
-		self.wake.request_repaint();
+		self.wake.request_repaint_after(IMAGE_BATCH_DELAY);
 		true
 	}
 }
@@ -587,6 +605,23 @@ impl AvatarWorker {
 			.lock()
 			.is_ok_and(|inflight| inflight.contains_key(key))
 	}
+	/// A minimized viewport cannot paint these large images. Plain avatar keys
+	/// may still supply notification artwork and the native voice overlay.
+	pub fn cancel_hidden_media(&self) {
+		if let Ok(inflight) = self.inflight.lock() {
+			for (key, jobs) in inflight.iter() {
+				if key.starts_with("media:")
+					|| key.starts_with("gif:")
+					|| key.starts_with("anim:")
+					|| key.starts_with("effect-")
+				{
+					for (_, cancelled) in jobs {
+						cancelled.store(true, Ordering::Release);
+					}
+				}
+			}
+		}
+	}
 	pub fn poll(&mut self) -> Option<AvatarResult> {
 		let result = self.results.try_recv().ok()?;
 		if result.stage != DecodeStage::Preview
@@ -595,7 +630,7 @@ impl AvatarWorker {
 			remove_inflight(&mut inflight, &result.key, result.id);
 		}
 		if !self.results.is_empty() {
-			self.wake.request_repaint();
+			self.wake.request_repaint_after(IMAGE_BATCH_DELAY);
 		}
 		Some(result)
 	}
@@ -3057,13 +3092,11 @@ mod tests {
 		assert_eq!(sender.bytes.available_permits(), RESULT_BYTES);
 	}
 
-	#[tokio::test]
-	async fn decoded_results_reject_oversize_and_repaint_remaining_work() {
-		let ctx = egui::Context::default();
+	fn test_image_queue(ctx: &egui::Context) -> (ResultSender, AvatarWorker) {
 		let (sender, results) = result_channel(ctx.clone());
 		let (requests, _) = async_mpsc::channel(1);
 		let (cancel, _) = watch::channel(false);
-		let mut worker = AvatarWorker {
+		let worker = AvatarWorker {
 			requests,
 			results,
 			next_id: AtomicU64::new(0),
@@ -3077,6 +3110,52 @@ mod tests {
 			clear_partition: async_mpsc::channel(1).0,
 			usage: watch::channel(None).1,
 		};
+		(sender, worker)
+	}
+
+	#[tokio::test]
+	async fn optimization_hidden_media_cancellation_spares_voice_avatars() {
+		let ctx = egui::Context::default();
+		let (sender, mut worker) = test_image_queue(&ctx);
+		let avatar = "123-a_0123456789abcdef0123456789abcdef";
+		let viewer = "media:vs:64x64:https://cdn.discordapp.com/attachments/1/2/a.png";
+		let (requests, mut receive) = async_mpsc::channel(4);
+		worker.requests = requests;
+		assert!(worker.request_with_animation(avatar.into(), false));
+		assert!(worker.request_with_animation(viewer.into(), false));
+		assert!(worker.request_with_animation(viewer.into(), true));
+		worker.cancel_hidden_media();
+		assert!(!receive.try_recv().unwrap().cancel.load(Ordering::Acquire));
+		for _ in 0..2 {
+			let request = receive.try_recv().unwrap();
+			assert!(request.cancel.load(Ordering::Acquire));
+			let mut result = queued_image(64);
+			result.id = request.id;
+			result.key = request.key;
+			assert!(sender.send(result).await);
+		}
+		assert!(sender.bytes.available_permits() < RESULT_BYTES);
+		let mut first = worker.poll().unwrap();
+		let shared = Arc::new(first.image.as_ref().unwrap().clone());
+		first.frames = vec![
+			(Duration::ZERO, shared.clone()),
+			(Duration::ZERO, shared.clone()),
+		];
+		assert_eq!(first.discard(), 64 * 64 * 4);
+		assert!(worker.has_inflight(viewer));
+		let mut last = worker.poll().unwrap();
+		last.frames = vec![(Duration::ZERO, shared.clone()), (Duration::ZERO, shared)];
+		assert_eq!(last.discard(), 2 * 64 * 64 * 4);
+		assert!(!worker.has_inflight(viewer));
+		assert_eq!(sender.bytes.available_permits(), RESULT_BYTES);
+		assert!(worker.request_with_animation(viewer.into(), false));
+		assert!(!receive.try_recv().unwrap().cancel.load(Ordering::Acquire));
+	}
+
+	#[tokio::test]
+	async fn decoded_results_reject_oversize_and_repaint_remaining_work() {
+		let ctx = egui::Context::default();
+		let (sender, mut worker) = test_image_queue(&ctx);
 		// Smallest square whose pixels exceed the whole result budget.
 		let oversized = queued_image((RESULT_BYTES / 4).isqrt() + 1);
 		assert!(sender.send(oversized).await);

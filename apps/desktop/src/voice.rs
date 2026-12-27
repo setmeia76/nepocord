@@ -21,6 +21,17 @@ use std::{
 use tokio::{runtime::Runtime, sync::watch, task::JoinHandle};
 use zeroize::Zeroizing;
 
+/// Only presentation snapshots are batched. Negotiation, mute controls and
+/// device errors still wake immediately. A positive egui delay requests one
+/// pass instead of the extra settling pass of an immediate repaint.
+fn wake_voice_indicators(ctx: &egui::Context) {
+	ctx.request_repaint_after(Duration::from_millis(8));
+}
+
+fn preview_meter_visible(ctx: &egui::Context) -> bool {
+	ctx.input(|i| i.raw.focused && i.viewport().visible() != Some(false))
+}
+
 fn permission_mutes_microphone(
 	state: &State,
 	channel: Id,
@@ -1467,16 +1478,13 @@ impl Voice {
 			let call = state.voice.active.as_ref().expect("matching active call");
 			let deafened = call.deafened || call.server_deafened;
 			let muted = microphone_muted(state, call, ui);
+			let input_enabled = state.can_speak(call.channel);
+			let processing = ui.voice_processing.effective();
 			live.audio.set_controls(muted, deafened);
-			live.audio.set_processing(ui.voice_processing.effective());
-			live.audio.set_input_enabled(state.can_speak(call.channel));
+			live.audio.set_processing(processing);
+			live.audio.set_input_enabled(input_enabled);
 			live.audio.set_studio(ui.studio);
-			if !state.demo
-				&& !muted
-				&& !deafened
-				&& state.can_speak(call.channel)
-				&& live.audio.can_play_pad()
-			{
+			if !state.demo && !muted && !deafened && input_enabled && live.audio.can_play_pad() {
 				ui.pad_available = Some(call.channel);
 				if let Some((target, pad)) = pad_request
 					&& previous_pad_channel == Some(target)
@@ -1490,11 +1498,7 @@ impl Voice {
 			let user_volumes = ui.voice_user_volumes();
 			let stream_volume = ui.voice_stream_volume();
 			let output_volume = ui.voice_gain.output_percent;
-			let activity_threshold_db = ui
-				.voice_processing
-				.effective()
-				.sensitivity_db
-				.unwrap_or(-70);
+			let activity_threshold_db = processing.sensitivity_db.unwrap_or(-70);
 			let push_to_talk = push_to_talk_held(ui);
 			let microphone = ui.voice_microphone_quality;
 			let channel_bitrate = state
@@ -1631,7 +1635,7 @@ impl Voice {
 			let devices_ready = live.audio.is_ready();
 			ui.voice_microphone_unavailable = live.audio.microphone_unavailable();
 			ui.voice_suppression_fell_back |= live.audio.suppression_fell_back();
-			if tiles_visible && ui.voice_settings_open() {
+			if ui.voice_settings_open() && preview_meter_visible(ctx) {
 				ui.voice_preview_level = Some(live.audio.preview_level_db());
 				ctx.request_repaint_after(Duration::from_millis(50));
 			}
@@ -1996,7 +2000,10 @@ impl Voice {
 			self.mic_preview = None;
 			return;
 		}
-		ui.voice_preview_level = Some(preview.audio.preview_level_db());
+		let show_level = preview_meter_visible(ctx);
+		if show_level {
+			ui.voice_preview_level = Some(preview.audio.preview_level_db());
+		}
 		ui.voice_preview_status = if preview.audio.microphone_unavailable() {
 			"Microphone unavailable; check permission or choose another input. Retrying…"
 		} else if preview.audio.is_ready() {
@@ -2004,7 +2011,12 @@ impl Voice {
 		} else {
 			"Opening microphone and speakers…"
 		};
-		ctx.request_repaint_after(Duration::from_millis(50));
+		// Keep checking device failures while the standalone test is in the background.
+		ctx.request_repaint_after(if show_level {
+			Duration::from_millis(50)
+		} else {
+			Duration::from_secs(1)
+		});
 	}
 
 	fn poll_camera_test(&mut self, state: &State, ui: &mut ui::MessagingUi, ctx: &egui::Context) {
@@ -2463,12 +2475,12 @@ impl Voice {
 							} else {
 								latency_send.send_replace(ui::VoiceLatency::default());
 							}
-							status_wake.request_repaint();
+							wake_voice_indicators(&status_wake);
 							return Ok(());
 						}
 						Status::Speaking(users) => {
 							speaking.send_replace(*users);
-							status_wake.request_repaint();
+							wake_voice_indicators(&status_wake);
 							return Ok(());
 						}
 					};
@@ -2812,6 +2824,37 @@ pub fn takeover_notice(state: &State, event: &Event) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn optimization_voice_indicators_batch_and_meter_sleeps_in_background() {
+		let ctx = egui::Context::default();
+		let (send, receive) = mpsc::channel();
+		ctx.set_request_repaint_callback(move |info| send.send(info.delay).unwrap());
+		for _ in 0..5 {
+			wake_voice_indicators(&ctx);
+		}
+		assert_eq!(
+			receive.try_iter().collect::<Vec<_>>(),
+			[Duration::from_millis(8)]
+		);
+		for (focused, minimized, expected) in [
+			(true, false, true),
+			(false, false, false),
+			(true, true, false),
+		] {
+			let mut input = egui::RawInput {
+				focused,
+				..Default::default()
+			};
+			input
+				.viewports
+				.get_mut(&input.viewport_id)
+				.unwrap()
+				.minimized = Some(minimized);
+			ctx.run_ui(input, |_| {}).drop_without_applying_deltas();
+			assert_eq!(preview_meter_visible(&ctx), expected);
+		}
+	}
 
 	#[test]
 	fn call_cues_track_joins_and_departures_without_reconnect_noise() {

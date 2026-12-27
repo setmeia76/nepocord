@@ -114,20 +114,29 @@ struct Band {
 	baseline: f32,
 	last: f32,
 	attack: f32,
+	reference: f32,
+	crest: f32,
 }
 
 impl Band {
 	fn tick(&mut self, input: f32, dt: f32) -> f32 {
-		let target = if input.is_finite() {
-			(input - 0.0004).clamp(0., 1.).sqrt()
+		let signal = if input.is_finite() {
+			(input - 0.0004).clamp(0., 3.)
 		} else {
 			0.
 		};
+		// Quiet player sessions should still move the dial. Adapt to the
+		// recent loudest passage, with a floor to keep noise from swelling
+		// to full scale. This gain is visual only, after the noise gate.
+		self.reference = signal.max(self.reference * (-0.65 * dt).exp());
+		let target = (signal / (0.12 + 0.96 * self.reference)).sqrt();
 		let change = target - self.last;
 		let rise = target - self.baseline;
 		self.last = target;
-		let rate = if target > self.level { 37. } else { 8.5 };
+		let rate = if target > self.level { 37. } else { 11. };
 		self.level += (target - self.level) * (1. - (-rate * dt).exp());
+		// A falling marker, independent of the frame rate and bar decay.
+		self.crest = self.level.max(self.crest - 1.65 * dt);
 		self.baseline += (target - self.baseline) * (1. - (-4.5 * dt).exp());
 		let impulse = if change > 0.045 && rise > 0.045 {
 			(1.6 * change + rise).min(1.)
@@ -176,6 +185,7 @@ pub(super) struct Response {
 	bass: Band,
 	mid: Band,
 	high: Band,
+	drive: f32,
 	rings: [Burst; 3],
 	sparks: [Burst; 3],
 }
@@ -190,6 +200,7 @@ impl Default for Response {
 			bass: Band::default(),
 			mid: Band::default(),
 			high: Band::default(),
+			drive: 0.,
 			rings: Default::default(),
 			sparks: Default::default(),
 		}
@@ -207,6 +218,7 @@ impl Response {
 			start: self.start,
 			target: self.target,
 			progress: self.progress,
+			drive: self.drive,
 			..Default::default()
 		};
 	}
@@ -247,6 +259,10 @@ impl Response {
 		let kick = self.bass.tick(bass, dt);
 		self.mid.tick(mid, dt);
 		let treble = self.high.tick(high, dt);
+		// Integrate velocity, never multiply the global angle by a changing
+		// meter value. A fast attack should accelerate the flow, not teleport it.
+		let velocity = self.mid.level * 0.46 + self.bass.attack * 0.83 + self.high.level * 0.18;
+		self.drive = (self.drive + dt * velocity) % TAU;
 		advance(&mut self.rings, kick, dt);
 		advance(&mut self.sparks, treble, dt);
 	}
@@ -320,26 +336,67 @@ fn sky(rect: Rect, art: Rect, phase: f32, colors: [Color32; 2], level: f32, dark
 	mesh
 }
 
-fn waves(rect: Rect, phase: f32, level: f32, quality: Quality, colors: [Color32; 3]) -> Mesh {
+// A kick travels from beneath the sleeve towards both edges. Pulso traces a
+// smooth swell; 333 draws a narrow, angular double pulse with a trailing dip.
+// Sample once per column, sharing displacement and light across all strands.
+fn wave_front(distance: f32, ring: Burst, dark: bool) -> f32 {
+	if ring.strength == 0. {
+		return 0.;
+	}
+	let age = ring.age / LIFETIME;
+	let x = (distance - age * 0.92) * 7.;
+	if x.abs() >= 1. {
+		return 0.;
+	}
+	let shape = if dark {
+		(1. - 4. * x.abs()).max(0.) - 0.52 * (1. - 3. * (x + 0.33).abs()).max(0.)
+			+ 0.24 * (1. - 3. * (x - 0.55).abs()).max(0.)
+	} else {
+		(1. - x * x).powi(2) * (1. - 5. * x * x)
+	};
+	shape * ring.strength * (1. - age)
+}
+
+fn waves(
+	rect: Rect,
+	phase: f32,
+	response: &Response,
+	quality: Quality,
+	colors: [Color32; 3],
+	dark: bool,
+) -> Mesh {
 	let mut mesh = Mesh::default();
-	let steps = detail(quality, 64, 112, 152);
+	let steps = detail(quality, 64, 96, 128);
 	let tracks = detail(quality, 2, 4, 5);
 	mesh.reserve_vertices((steps + 1) * tracks * 5);
 	mesh.reserve_triangles(steps * tracks * 8);
-	let amplitude = (0.017 + level * 0.081) * rect.height();
-	let glow = 7. + level * 12.;
-	for j in 0..tracks {
-		let k = j as f32;
-		let t = if j % 2 == 1 { -phase } else { phase };
-		for i in 0..=steps {
-			let u = i as f32 / steps as f32;
-			let a = TAU * u;
-			let ripple = 0.68 * (a * (2. + k * 0.5) - t * 3. + k).sin()
-				+ 0.22 * (a * (6. + k) + t * 2. + k).sin()
-				+ 0.10 * level * (a * 13. - t * 4.).sin();
-			let y = rect.height() * (0.817 + 0.019 * k) + ripple * amplitude;
+	let stride = (tracks * 5) as u32;
+	let origin = (sleeve(rect).center().x - rect.left()) / rect.width();
+	let amplitude = 0.016 + response.mid.level * if dark { 0.045 } else { 0.064 };
+	for i in 0..=steps {
+		let u = i as f32 / steps as f32;
+		let a = TAU * u;
+		let distance = (u - origin).abs();
+		let mut front = wave_front(distance, response.rings[0], dark);
+		if quality != Quality::Economy {
+			front += wave_front(distance, response.rings[1], dark);
+		}
+		let light = front.abs().min(1.);
+		let glow = 6. + response.mid.level * 10. + light * 9.;
+		for j in 0..tracks {
+			let k = j as f32;
+			let t = if j % 2 == 1 { -phase } else { phase };
+			let ripple = 0.7 * (a * (2. + k * 0.5) - t * 3. + k).sin()
+				+ (0.2 + 0.1 * response.mid.attack) * (a * (6. + k) + t * 2. + k).sin();
+			let y = rect.height()
+				* (0.817 + 0.019 * k + ripple * amplitude - front * (0.092 - 0.016 * k));
 			let pos = rect.min + vec2(rect.width() * u, y);
 			let color = mix(colors[j % 3], colors[(j + 1) % 3], u);
+			let color = if light > 0. {
+				mix(color, colors[2], light * 0.75)
+			} else {
+				color
+			};
 			let idx = mesh.vertices.len() as u32;
 			for (offset, alpha) in [
 				(-glow, 0.),
@@ -352,8 +409,8 @@ fn waves(rect: Rect, phase: f32, level: f32, quality: Quality, colors: [Color32;
 			}
 			if i > 0 {
 				for n in idx..idx + 4 {
-					mesh.add_triangle(n - 5, n, n + 1);
-					mesh.add_triangle(n - 5, n + 1, n - 4);
+					mesh.add_triangle(n - stride, n, n + 1);
+					mesh.add_triangle(n - stride, n + 1, n - stride + 1);
 				}
 			}
 		}
@@ -369,14 +426,25 @@ fn orbit(
 	response: &Response,
 	colors: [Color32; 3],
 	quality: Quality,
+	dark: bool,
 ) -> Mesh {
 	let count = detail(quality, 64, 112, 168);
 	let mut mesh = Mesh::default();
-	mesh.reserve_vertices(count * 8);
-	mesh.reserve_triangles(count * 6);
-	let radius = art.width() * 0.77;
+	let markers = if quality == Quality::Economy {
+		0
+	} else {
+		count / 4
+	};
+	let ticks = if dark { count / 4 * 3 } else { count };
+	mesh.reserve_vertices(ticks * 8 + markers * if dark { 4 } else { 5 });
+	mesh.reserve_triangles(ticks * 6 + markers * if dark { 2 } else { 4 });
+	let radius = art.width() * (0.77 + 0.034 * response.bass.attack);
 	let bands = [response.sub, response.bass, response.mid, response.high];
 	for i in 0..count {
+		// Separate the dark dial into triplets of cut metal ticks.
+		if dark && i % 4 == 2 {
+			continue;
+		}
 		let turn = i as f32 / count as f32;
 		let angle = TAU * (turn + 0.25);
 		let pos = (turn.min(1. - turn) * 6.).clamp(0., 3.);
@@ -386,10 +454,14 @@ fn orbit(
 		let accent = blend(bands[j].attack, bands[j + 1].attack);
 		let dir = Vec2::angled(angle);
 		let side = dir.rot90() * (radius * 1.65 / count as f32);
-		let pulse = 0.67
-			+ 0.20 * (angle * 10. - phase * 5.).sin()
-			+ 0.13 * (angle * 23. + phase * 6.).cos();
-		let height = radius * (0.015 + level * 0.18 * pulse + accent * 0.053);
+		let pulse = if dark {
+			let sweep = 0.5 + 0.5 * (angle * 3. - phase * 4.).cos();
+			let step = if i % 4 == 0 { 1. } else { 0.66 };
+			step * (0.52 + 0.48 * sweep.powi(3))
+		} else {
+			0.67 + 0.20 * (angle * 10. - phase * 5.).sin() + 0.13 * (angle * 23. + phase * 6.).cos()
+		};
+		let height = radius * (0.015 + level * 0.21 * pulse + accent * 0.055);
 		let color = mix(colors[0], colors[1], 0.5 + 0.5 * (angle + phase).cos());
 		let cap = mix(color, colors[2], 0.3 + 0.7 * accent);
 		let body = color.gamma_multiply(0.49 + level * 0.38);
@@ -416,6 +488,25 @@ fn orbit(
 				mesh.add_triangle(idx, idx - 1, idx + 1);
 			}
 		}
+		if markers > 0 && i % 4 == 0 {
+			let crest = blend(bands[j].crest, bands[j + 1].crest);
+			if crest > 0.04 {
+				let gap = radius * (0.03 + (crest - level) * 0.14);
+				let tint = cap.gamma_multiply(crest);
+				let center = art.center() + dir * (radius + height + gap);
+				let width = radius * 0.014;
+				if dark {
+					let idx = mesh.vertices.len() as u32;
+					for v in [-side, side, -side + dir * width, side + dir * width] {
+						mesh.colored_vertex(center + v, tint);
+					}
+					mesh.add_triangle(idx, idx + 1, idx + 2);
+					mesh.add_triangle(idx + 2, idx + 1, idx + 3);
+				} else {
+					glint(&mut mesh, center, dir * width * 1.35, side * 1.4, tint);
+				}
+			}
+		}
 	}
 	mesh
 }
@@ -423,10 +514,13 @@ fn orbit(
 fn ripples(art: Rect, response: &Response, colors: [Color32; 3], quality: Quality) -> Mesh {
 	let steps = detail(quality, 52, 88, 132);
 	let mut mesh = Mesh::default();
-	let rings = &response.rings[..detail(quality, 1, 2, 3)];
-	mesh.reserve_vertices(rings.len() * (steps + 1) * 4);
-	mesh.reserve_triangles(rings.len() * steps * 6);
-	for ring in rings.iter().filter(|ring| ring.strength > 0.) {
+	let rings = response.rings[..detail(quality, 1, 2, 3)]
+		.iter()
+		.filter(|ring| ring.strength > 0.);
+	let count = rings.clone().count();
+	mesh.reserve_vertices(count * (steps + 1) * 4);
+	mesh.reserve_triangles(count * steps * 6);
+	for ring in rings {
 		let t = ring.age / LIFETIME;
 		let radius = art.width() * (0.74 + 1.10 * t * (2. - t));
 		let width = art.width() * (0.055 + t * 0.1);
@@ -477,7 +571,8 @@ fn particles(
 	let count = detail(quality, 30, 68, 112);
 	let sparks = detail(quality, 14, 26, 40);
 	let mut mesh = Mesh::default();
-	let total = count + sparks * response.sparks.len();
+	let bursts = response.sparks.iter().filter(|b| b.strength > 0.);
+	let total = count + sparks * bursts.clone().count();
 	mesh.reserve_vertices(total * 5);
 	mesh.reserve_triangles(total * 4);
 	for i in 0..count {
@@ -493,22 +588,24 @@ fn particles(
 		let size = 1.6 + (k % 4.) * 0.66 + response.high.level * 2.4;
 		glint(&mut mesh, pos, vec2(size, 0.), vec2(0., size), color);
 	}
-	for burst in response.sparks.iter().filter(|b| b.strength > 0.) {
+	for burst in bursts {
 		let t = burst.age / LIFETIME;
 		let fade = (1. - t).powi(2);
 		for i in 0..sparks {
 			let k = i as f32;
-			let dir = Vec2::angled(k * 2.4 + burst.angle);
 			let length = 0.46 + (k * 0.377).fract() * 0.89;
+			let curl = if i % 2 == 0 { 0.53 } else { -0.53 };
+			let dir = Vec2::angled(k * 2.4 + burst.angle + curl * t);
 			let distance = art.width() * (0.79 + (1. - fade) * length);
 			let pos = art.center() + dir * distance;
+			let tangent = dir + dir.rot90() * (curl * (0.5 + t));
 			let tint =
 				mix(colors[i % 2], colors[2], fade).gamma_multiply((1. - t) * burst.strength);
 			glint(
 				&mut mesh,
 				pos,
-				dir * (2.5 + 10. * fade),
-				dir.rot90() * (1. + 1.2 * length),
+				tangent * (2.5 + 12. * fade),
+				tangent.rot90() * (1. + 1.2 * length),
 				tint,
 			);
 		}
@@ -587,9 +684,9 @@ fn pulsing_cover(art: Rect, bass: Band) -> Rect {
 pub(super) fn paint(ctx: &Context, rect: Rect, frame: super::Frame, cover: Option<TextureId>) {
 	let background = super::background_painter(ctx, rect);
 	let mut painter = background.clone();
-	let phase = frame.phase;
 	let layers = frame.layers;
 	let response = &frame.pulse;
+	let phase = (frame.phase + response.drive) % TAU;
 	let art = sleeve(rect);
 	let dark = frame.mode == model::studio::Motion::Pulse333;
 	let tones = if dark {
@@ -632,9 +729,10 @@ pub(super) fn paint(ctx: &Context, rect: Rect, frame: super::Frame, cover: Optio
 		painter.add(Shape::mesh(waves(
 			rect,
 			phase,
-			response.mid.level,
+			response,
 			layers.quality,
 			colors,
+			dark,
 		)));
 	}
 	if layers.particles {
@@ -654,6 +752,7 @@ pub(super) fn paint(ctx: &Context, rect: Rect, frame: super::Frame, cover: Optio
 			response,
 			colors,
 			layers.quality,
+			dark,
 		)));
 	}
 	if layers.cover {
@@ -735,23 +834,76 @@ mod tests {
 	fn waves_follow_meter_and_economy_reduces_geometry() {
 		let rect = Rect::from_min_size(pos2(11., 20.), vec2(1600., 900.));
 		let colors = [DEFAULT[0], DEFAULT[1], Color32::WHITE];
-		let quiet = waves(rect, 0., 0., Quality::Balanced, colors);
-		let loud = waves(rect, 0., 1., Quality::Balanced, colors);
-		let eco = waves(rect, 0., 1., Quality::Economy, colors);
-		assert!(quiet.is_valid() && loud.is_valid() && eco.is_valid());
-		assert!(loud.calc_bounds().height() > quiet.calc_bounds().height());
-		assert!(eco.vertices.len() < loud.vertices.len() / 2);
 		let art = sleeve(rect);
 		assert!(sky(rect, art, 0., DEFAULT, 1., false).is_valid());
-		let mut response = Response::default();
-		let idle = orbit(art, 0., &response, colors, Quality::Balanced);
+		let silence = Response::default();
+		let mut response = silence;
 		response.tick(None, 1., None, 0.1);
+		for dark in [false, true] {
+			let quiet = waves(rect, 0., &silence, Quality::Balanced, colors, dark);
+			let loud = waves(rect, 0., &response, Quality::Balanced, colors, dark);
+			let eco = waves(rect, 0., &response, Quality::Economy, colors, dark);
+			assert!(quiet.is_valid() && loud.is_valid() && eco.is_valid());
+			assert!(loud.calc_bounds().height() > quiet.calc_bounds().height());
+			assert!(eco.vertices.len() < loud.vertices.len() / 2);
+			for quality in [Quality::Economy, Quality::Balanced, Quality::Ultra] {
+				let idle = orbit(art, 0., &silence, colors, quality, dark);
+				let meter = orbit(art, 0., &response, colors, quality, dark);
+				assert!(
+					meter.is_valid() && meter.calc_bounds().height() > idle.calc_bounds().height()
+				);
+				if quality == Quality::Economy {
+					assert_eq!(meter.vertices.len(), idle.vertices.len());
+				} else {
+					assert!(meter.vertices.len() > idle.vertices.len());
+				}
+			}
+		}
 		for quality in [Quality::Economy, Quality::Balanced, Quality::Ultra] {
-			let meter = orbit(art, 0., &response, colors, quality);
-			assert!(meter.is_valid() && meter.calc_bounds().height() > idle.calc_bounds().height());
 			assert!(ripples(art, &response, colors, quality).is_valid());
 			assert!(particles(rect, art, 0., &response, colors, quality).is_valid());
 		}
+	}
+
+	#[test]
+	fn adaptive_response_lifts_quiet_music_but_rejects_noise_and_releases_peaks() {
+		let mut band = Band::default();
+		assert_eq!(band.tick(0.0003, 0.1), 0.);
+		assert_eq!(band.level, 0.);
+		assert!(band.tick(0.01, 0.1) > 0.22);
+		assert!(band.level > 0.2);
+		band.tick(3., 0.1);
+		assert!(band.level <= 1.);
+		let crest = band.crest;
+		band.tick(0., 0.1);
+		assert!(band.crest < crest && band.crest > band.level);
+		band.tick(0., 1.);
+		assert!(band.crest < 0.001);
+	}
+
+	#[test]
+	fn kick_front_travels_then_fades_and_drive_freezes_without_focus() {
+		let mut response = Response::default();
+		response.tick(None, 0.35, None, 0.04);
+		assert!(response.drive > 0.);
+		let ring = response.rings[0];
+		for dark in [false, true] {
+			assert!(wave_front(0., ring, dark) > 0.9);
+			assert_eq!(wave_front(0.23, ring, dark), 0.);
+		}
+		assert_ne!(wave_front(0.03, ring, false), wave_front(0.03, ring, true));
+		response.tick(None, 0., None, LIFETIME * 0.25);
+		for dark in [false, true] {
+			let ring = response.rings[0];
+			assert_eq!(wave_front(0., ring, dark), 0.);
+			assert!((0.7..0.8).contains(&wave_front(0.23, ring, dark)));
+		}
+		let before = response.drive;
+		response.reset_audio();
+		response.tick(None, 0.93, None, 0.);
+		assert!(response.quiet());
+		assert_eq!(response.drive, before);
+		assert_eq!(wave_front(0.23, response.rings[0], false), 0.);
 	}
 
 	#[test]

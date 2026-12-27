@@ -55,6 +55,12 @@ pub(super) struct Calls {
 	pub(super) allowed: BTreeMap<Id, Option<Id>>,
 	pub(super) active: Option<(Id, u64)>,
 	active_guild: Option<Id>,
+	// A bounded identity-only index of the already admitted voice roster.
+	// Never enqueue a presence event for an unrelated member of a large guild.
+	voice_channels: BTreeMap<(Id, Id), Id>,
+	/// Tracks only known, visible speech markers in the active guild, so ordinary
+	/// presence traffic cannot wake the voice UI and removals can still propagate.
+	speech: BTreeMap<Id, model::studio::SpeechLook>,
 	// One validated, redacted/zeroizing candidate; ownership requires transport confirmation.
 	active_session: Option<Secret>,
 	// A candidate is replaceable until this device authenticates its voice transport.
@@ -99,6 +105,100 @@ pub(super) struct Calls {
 	pub(super) users: BTreeMap<Id, User>,
 }
 impl Calls {
+	fn track_channel(&mut self, guild: Id, user: Id, channel: Option<Id>) {
+		let key = (guild, user);
+		let Some(channel) = channel else {
+			self.voice_channels.remove(&key);
+			return;
+		};
+		if self.voice_channels.len() < voice::MAX_ROSTER || self.voice_channels.contains_key(&key) {
+			self.voice_channels.insert(key, channel);
+		}
+	}
+
+	// A synchronized member row supersedes a previous transient voice override.
+	// The core receives the same row via Event::Members, no extra event required.
+	pub(super) fn speech_snapshot(&mut self, members: &super::ActiveMembers) {
+		if self.active_guild == Some(members.subscription.guild) && !self.speech.is_empty() {
+			for row in members.people() {
+				self.speech.remove(&row.user.id);
+			}
+		}
+	}
+
+	pub(super) fn speech_update(
+		&mut self,
+		update: &discord_protocol::presence::PresenceUpdate,
+		members: Option<&super::ActiveMembers>,
+	) -> Option<Event> {
+		use model::Patch;
+		let (channel, request) = self.active?;
+		let guild = self.active_guild?;
+		if update.guild != Some(guild) || self.allowed.get(&channel) != Some(&Some(guild)) {
+			return None;
+		}
+		let user = update.user;
+		let participant = self.voice_channels.get(&(guild, user)) == Some(&channel);
+		// A first removal or offline packet may refer to a marker that arrived
+		// in a sidebar snapshot before joining the call, not in PRESENCE_UPDATE.
+		let row = members
+			.filter(|list| participant && list.synced && list.subscription.guild == guild)
+			.and_then(|list| list.people().find(|m| m.user.id == user));
+		let previous = self.speech.get(&user).copied().or_else(|| {
+			row.filter(|m| matches!(m.status.as_deref(), Some("online" | "idle" | "dnd")))
+				.and_then(|m| m.custom_status.as_deref())
+				.and_then(client_core::showcase::speech_marker)
+		});
+		let visible = match &update.status {
+			Patch::Value(status) => matches!(status.as_str(), "online" | "dnd" | "idle"),
+			Patch::Null => false,
+			Patch::Absent => {
+				previous.is_some()
+					|| row.is_some_and(|m| {
+						matches!(m.status.as_deref(), Some("online" | "idle" | "dnd"))
+					})
+			}
+		};
+		let next = if visible {
+			match &update.custom_status {
+				Patch::Value(text) => client_core::showcase::speech_marker(text),
+				Patch::Null => None,
+				Patch::Absent => return None,
+			}
+		} else {
+			None
+		};
+		if previous == next {
+			return None;
+		}
+		if let Some(look) = next {
+			if self.speech.len() >= voice::MAX_STAGE_PARTICIPANTS
+				&& !self.speech.contains_key(&user)
+			{
+				// Prefer a live participant over a marker waiting for a future join.
+				if !participant {
+					return None;
+				}
+				let waiting = self
+					.speech
+					.keys()
+					.copied()
+					.find(|peer| self.voice_channels.get(&(guild, *peer)) != Some(&channel))?;
+				self.speech.remove(&waiting);
+			}
+			self.speech.insert(user, look);
+		} else {
+			self.speech.remove(&user);
+		}
+		participant.then_some(Event::Voice(voice::Event::Speech {
+			guild,
+			channel,
+			request,
+			user,
+			look: next.unwrap_or_default(),
+		}))
+	}
+
 	/// The gateway socket dropped. A RESUME keeps Discord's voice state, so the joined call
 	/// and its mute flags survive; only an unacknowledged hangup is abandoned.
 	pub(super) fn disconnected(&mut self) {
@@ -111,6 +211,8 @@ impl Calls {
 	}
 	/// A fresh READY: Discord dropped every voice state bound to the previous session.
 	pub(super) fn session_reset(&mut self) {
+		self.voice_channels.clear();
+		self.speech.clear();
 		self.active = None;
 		self.active_guild = None;
 		self.active_session = None;
@@ -134,7 +236,9 @@ impl Calls {
 	}
 	pub(super) fn invalidate(&mut self, channel: Id) {
 		self.allowed.remove(&channel);
+		self.voice_channels.retain(|_, present| *present != channel);
 		if self.active.is_some_and(|(active, _)| active == channel) {
+			self.speech.clear();
 			self.active = None;
 			self.active_guild = None;
 			self.active_session = None;
@@ -217,7 +321,16 @@ impl Calls {
 	}
 	/// Passive roster for one guild. Rows past the count or byte bound are dropped rather than
 	/// failing sign-in; the roster is display-only and refreshes on reconnect.
-	pub(super) fn snapshot(&self, guild: &mut GuildDto, partial: bool) -> Event {
+	pub(super) fn snapshot(&mut self, guild: &mut GuildDto, partial: bool) -> Event {
+		if !partial
+			&& self
+				.voice_channels
+				.range((guild.id, Id(0))..=(guild.id, Id(u64::MAX)))
+				.next()
+				.is_some()
+		{
+			self.voice_channels.retain(|(id, _), _| *id != guild.id);
+		}
 		let members = self.members(std::mem::take(&mut guild.members));
 		let mut participants = Vec::new();
 		let mut bytes = 0;
@@ -247,6 +360,7 @@ impl Calls {
 				continue;
 			}
 			bytes += entry.bytes();
+			self.track_channel(guild.id, entry.participant.user, Some(channel));
 			participants.push(entry);
 		}
 		Event::Voice(voice::Event::Snapshot {
@@ -408,6 +522,7 @@ impl Calls {
 				}
 				self.departing_session = None;
 				self.active = Some((channel, request));
+				self.speech.clear();
 				self.stream = None;
 				self.watches.clear();
 				// Stop records belong to the previous call; a stale one must not
@@ -426,6 +541,7 @@ impl Calls {
 			}
 			Command::AbandonSession { channel, request } => {
 				if self.active == Some((channel, request)) {
+					self.speech.clear();
 					self.active = None;
 					self.active_guild = None;
 					self.active_session = None;
@@ -452,6 +568,7 @@ impl Calls {
 					return Ok(None);
 				}
 				self.departing = self.active.take();
+				self.speech.clear();
 				self.departing_session = self
 					.active_session
 					.take()
@@ -1110,6 +1227,14 @@ impl Calls {
 		let allowed = state
 			.channel_id
 			.is_none_or(|channel| self.allowed.get(&channel) == Some(&state.guild_id));
+		let joined = state.guild_id.is_some_and(|guild| {
+			self.voice_channels.get(&(guild, state.user_id)).copied() != state.channel_id
+		});
+		if let Some(guild) = state.guild_id
+			&& !own
+		{
+			self.track_channel(guild, state.user_id, state.channel_id.filter(|_| allowed));
+		}
 		if !allowed && !own {
 			return Ok(());
 		}
@@ -1135,6 +1260,7 @@ impl Calls {
 					.is_some_and(|active| active.expose() == session.as_str())
 			}) {
 			self.active = Some((channel, request));
+			self.speech.clear();
 			self.stream = None;
 			self.watches.clear();
 			self.camera = false;
@@ -1202,6 +1328,7 @@ impl Calls {
 			});
 		let taken_over = own && (moved || changed_session);
 		if taken_over {
+			self.speech.clear();
 			let (channel, request) = self.active.take().expect("confirmed active call");
 			self.active_guild = None;
 			self.active_session = None;
@@ -1247,7 +1374,25 @@ impl Calls {
 			suppressed: participant.suppressed,
 			request_to_speak: participant.request_to_speak,
 		}))?;
+		// A published marker can arrive before this participant joins our voice channel.
+		if !own
+			&& joined
+			&& allowed
+			&& let (Some((channel, request)), Some(guild)) = (self.active, self.active_guild)
+			&& state.channel_id == Some(channel)
+			&& state.guild_id == Some(guild)
+			&& let Some(&look) = self.speech.get(&state.user_id)
+		{
+			emit(Event::Voice(voice::Event::Speech {
+				guild,
+				channel,
+				request,
+				user: state.user_id,
+				look,
+			}))?;
+		}
 		if own && self.active.is_some() && !matches_active {
+			self.speech.clear();
 			self.active = None;
 			self.active_guild = None;
 			self.active_session = None;
@@ -1525,6 +1670,100 @@ pub fn debug_voice_state_retry_check() {
 mod tests {
 	use super::*;
 	use std::sync::Mutex;
+	#[test]
+	fn speech_events_are_scoped_to_a_joined_guild_and_clear_on_status_removal() {
+		use model::studio::{SpeechEffect, SpeechStyle};
+		let mut calls = Calls::default();
+		let mut presence = discord_protocol::presence::decode(
+			br#"{"guild_id":"10","user":{"id":"7"},"status":"online","activities":[{"type":4,"state":"Gaming [Nepo:Sakura.Neon]"}]}"#,
+		).unwrap();
+		assert!(calls.speech_update(&presence, None).is_none());
+		calls.allowed.insert(Id(20), Some(Id(10)));
+		calls
+			.packet(Command::Join {
+				channel: Id(20),
+				request: 3,
+				mute: false,
+				deaf: false,
+				ring: false,
+			})
+			.unwrap();
+		presence.guild = Some(Id(11));
+		assert!(calls.speech_update(&presence, None).is_none());
+		presence.guild = Some(Id(10));
+		// No wake for someone in another voice channel, even with a valid tag.
+		calls.track_channel(Id(10), Id(8), Some(Id(21)));
+		let mut unrelated = presence.clone();
+		unrelated.user = Id(8);
+		assert!(calls.speech_update(&unrelated, None).is_none());
+		unrelated.custom_status = model::Patch::Null;
+		assert!(calls.speech_update(&unrelated, None).is_none());
+		let mut guild: GuildDto =
+			decode(br#"{"id":"10","voice_states":[{"channel_id":"20","user_id":"7"}]}"#).unwrap();
+		calls.snapshot(&mut guild, false);
+		let Some(Event::Voice(voice::Event::Speech {
+			user,
+			channel,
+			request,
+			look,
+			..
+		})) = calls.speech_update(&presence, None)
+		else {
+			panic!("missing guild effect");
+		};
+		assert_eq!((user, channel, request), (Id(7), Id(20), 3));
+		assert_eq!(look.style, SpeechStyle::Neon);
+		assert_eq!(look.effect, SpeechEffect::Sakura);
+		assert!(calls.speech_update(&presence, None).is_none());
+		presence.custom_status = model::Patch::Null;
+		assert!(
+			matches!(calls.speech_update(&presence, None), Some(Event::Voice(voice::Event::Speech { look, .. })) if look.effect == SpeechEffect::Off)
+		);
+		assert!(calls.speech.is_empty());
+		presence.custom_status = model::Patch::Value("[Nepo:Fogo]".into());
+		assert!(calls.speech_update(&presence, None).is_some());
+		presence.status = model::Patch::Value("offline".into());
+		assert!(
+			matches!(calls.speech_update(&presence, None), Some(Event::Voice(voice::Event::Speech { look, .. })) if look.effect == SpeechEffect::Off)
+		);
+		assert!(calls.speech.is_empty());
+	}
+	#[test]
+	fn speech_first_offline_packet_clears_a_sidebar_marker_without_a_prior_voice_event() {
+		use crate::{ActiveMembers, MemberSubscription};
+		let mut calls = Calls::default();
+		calls.allowed.insert(Id(20), Some(Id(10)));
+		calls
+			.packet(Command::Join {
+				channel: Id(20),
+				request: 1,
+				mute: false,
+				deaf: false,
+				ring: false,
+			})
+			.unwrap();
+		calls.track_channel(Id(10), Id(7), Some(Id(20)));
+		let mut list = ActiveMembers::new(MemberSubscription {
+			thread: false,
+			guild: Id(10),
+			channel: Id(22),
+			request: 5,
+			list_id: "everyone".into(),
+			ranges: vec![[0, 99]],
+		});
+		list.update(decode(br#"{"guild_id":"10","id":"everyone","member_count":1,"ops":[{"op":"SYNC","range":[0,99],"items":[{"member":{"user":{"id":"7","username":"Synthetic"},"presence":{"status":"online"}}}]}]}"#).unwrap()).unwrap();
+		list.people_mut().next().unwrap().custom_status = Some("[Nepo:Cristal.Neon]".into());
+		let offline = discord_protocol::presence::decode(
+			br#"{"guild_id":"10","user":{"id":"7"},"status":"offline"}"#,
+		)
+		.unwrap();
+		assert!(
+			matches!(calls.speech_update(&offline, Some(&list)), Some(Event::Voice(voice::Event::Speech { look, .. })) if look.effect == model::studio::SpeechEffect::Off)
+		);
+		list.presence(offline.clone(), Instant::now());
+		assert!(calls.speech_update(&offline, Some(&list)).is_none());
+	}
+
 	#[test]
 	fn optional_login_users_are_bounded_without_rejecting_the_session() {
 		{

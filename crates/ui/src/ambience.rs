@@ -1,4 +1,5 @@
 //! Native backdrops. Animation advances only in focus. The dial follows local wall time.
+mod illustrated;
 mod pulse;
 mod scenes;
 use egui::{Color32, Context, Mesh, Rect, Stroke, pos2, vec2};
@@ -326,6 +327,14 @@ pub(super) fn paint_dio(ctx: &Context, rect: Rect) -> bool {
 	}
 	true
 }
+pub(super) fn palette_mode() -> Motion {
+	let mode = CURRENT.get().mode;
+	if mode.is_illustrated() || mode == Motion::Pulse333 {
+		mode
+	} else {
+		Motion::Off
+	}
+}
 pub(super) fn pulse_333_active() -> bool {
 	CURRENT.get().mode == Motion::Pulse333
 }
@@ -435,6 +444,13 @@ pub(super) fn paint_media(ctx: &Context, rect: Rect) -> bool {
 	if frame.mode.is_pulse() {
 		pulse::paint(ctx, rect, frame, media.texture.map(|v| v.0));
 		return true;
+	}
+	if frame.mode.is_illustrated() {
+		if let Some(texture) = media.texture {
+			illustrated::paint(ctx, rect, frame, texture);
+			return true;
+		}
+		return false;
 	}
 	if matches!(
 		frame.mode,
@@ -632,6 +648,59 @@ mod tests {
 		set_backdrop_media(Motion::Off, None, 0.);
 		animate(&ctx, Preferences::default());
 		assert!(!pulse_333_active());
+	}
+
+	#[test]
+	fn illustrated_palette_restores_colors_and_respects_accessibility() {
+		let ctx = Context::default();
+		let palette = || crate::design::control_colors(true, crate::design::variant());
+		let original = palette();
+		let tex = ctx.load_texture(
+			"fixture",
+			egui::ColorImage::filled([16, 9], Color32::WHITE),
+			Default::default(),
+		);
+		let rect = Rect::from_min_size(egui::Pos2::ZERO, vec2(320., 720.));
+		let out = ctx.run_ui(Default::default(), |_| {
+			let mut last = original.accent;
+			for motion in [Motion::Sakura, Motion::NightTrain, Motion::SolarEclipse] {
+				let prefs = Preferences {
+					motion,
+					intensity: 100,
+					..Default::default()
+				};
+				crate::design::animate(&ctx, prefs);
+				let p = palette();
+				assert_ne!(p.accent, last);
+				assert!(crate::design::luminance(p.accent) > 0.42);
+				last = p.accent;
+				set_backdrop_media(Motion::Signalis, Some(&tex), 0.);
+				assert!(!paint_media(&ctx, rect));
+				set_backdrop_media(motion, Some(&tex), 0.);
+				assert!(paint_media(&ctx, rect));
+				for muted in [
+					Preferences {
+						reduce_motion: true,
+						..prefs
+					},
+					Preferences {
+						high_contrast: true,
+						..prefs
+					},
+					Preferences {
+						intensity: 0,
+						..prefs
+					},
+				] {
+					crate::design::animate(&ctx, muted);
+					assert!(!enabled() && !paint_media(&ctx, rect));
+				}
+				assert_eq!(palette().accent, original.accent);
+				assert_eq!(palette().chat, original.chat);
+			}
+			set_backdrop_media(Motion::Off, None, 0.);
+		});
+		out.drop_without_applying_deltas();
 	}
 
 	#[test]

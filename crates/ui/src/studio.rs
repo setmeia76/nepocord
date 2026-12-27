@@ -34,6 +34,130 @@ pub(super) fn choices<T: Copy + PartialEq>(
 	});
 }
 
+// Only the small previews are decoded on the settings page. The desktop owns
+// the full-size texture and decodes it asynchronously after a selection.
+const GALLERY: [(Motion, &str, &[u8]); 3] = [
+	(
+		Motion::Sakura,
+		"studio-sakura",
+		include_bytes!("../../../assets/ambience/sakura-thumb.jpg"),
+	),
+	(
+		Motion::NightTrain,
+		"studio-night-train",
+		include_bytes!("../../../assets/ambience/rain-thumb.jpg"),
+	),
+	(
+		Motion::SolarEclipse,
+		"studio-solar-eclipse",
+		include_bytes!("../../../assets/ambience/eclipse-thumb.jpg"),
+	),
+];
+
+fn gallery(ui: &mut egui::Ui, selected: &mut Motion) {
+	use egui::{
+		ColorImage, CornerRadius, Role, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions,
+		WidgetInfo, vec2,
+	};
+	let palette = design::palette(ui);
+	let available = ui.available_width();
+	let cols = if available >= 446. {
+		3.
+	} else if available >= 288. {
+		2.
+	} else {
+		1.
+	};
+	let width = ((available - 10. * (cols - 1.)) / cols).clamp(1., 250.);
+	ui.horizontal_wrapped(|ui| {
+		ui.spacing_mut().item_spacing = vec2(10., 10.);
+		for (mode, key, bytes) in GALLERY {
+			let label = tr(key);
+			let active = *selected == mode;
+			let (rect, response) =
+				ui.allocate_exact_size(vec2(width, width * 0.48 + 32.), Sense::click());
+			response.widget_info(|| {
+				WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), active, &label)
+			});
+			if response.clicked() {
+				*selected = mode;
+				ui.ctx().request_repaint();
+			}
+			if !ui.is_rect_visible(rect) {
+				continue;
+			}
+			let id = egui::Id::unique(("studio-thumb", key));
+			let texture = ui
+				.ctx()
+				.data(|d| d.get_temp::<TextureHandle>(id))
+				.unwrap_or_else(|| {
+					let pixels =
+						image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
+							.expect("bundled theme preview")
+							.into_rgb8();
+					let image = ColorImage::from_rgb(
+						[pixels.width() as usize, pixels.height() as usize],
+						&pixels,
+					);
+					let handle = ui.ctx().load_texture(key, image, TextureOptions::LINEAR);
+					ui.ctx().data_mut(|d| d.insert_temp(id, handle.clone()));
+					handle
+				});
+			let focus = response.hovered() || response.has_focus();
+			let (bg, ink) = if active {
+				(palette.accent, palette.accent_text)
+			} else {
+				(
+					if focus { palette.hover } else { palette.raised },
+					palette.text,
+				)
+			};
+			let p = ui.painter();
+			p.rect_filled(rect, 9, bg);
+			let mut cover = rect;
+			cover.max.y -= 32.;
+			egui::Image::new(&texture)
+				.uv(crate::avatars::cover_uv(
+					texture.resolution_vec2(),
+					cover.size(),
+				))
+				.corner_radius(CornerRadius {
+					nw: 9,
+					ne: 9,
+					sw: 0,
+					se: 0,
+				})
+				.paint_at(ui, cover);
+			let text = if active {
+				format!("✓  {label}")
+			} else {
+				label.to_string()
+			};
+			p.with_clip_rect(rect.intersect(ui.clip_rect())).text(
+				rect.center_bottom() - vec2(0., 16.),
+				egui::Align2::CENTER_CENTER,
+				text,
+				egui::FontId::proportional(13.),
+				ink,
+			);
+			p.rect_stroke(
+				rect,
+				9,
+				if active || focus {
+					Stroke::new(2., palette.accent)
+				} else {
+					Stroke::new(1., palette.border)
+				},
+				StrokeKind::Inside,
+			);
+			response
+				.on_hover_cursor(egui::CursorIcon::PointingHand)
+				.on_hover_text(label);
+		}
+	});
+	ui.add_space(10.);
+}
+
 pub(super) fn quality_controls(ui: &mut egui::Ui, p: &mut Preferences) {
 	design::label(ui, "studio-quality");
 	let mut q = p.quality();
@@ -187,6 +311,7 @@ impl MessagingUi {
 			if p.reduce_motion || p.high_contrast {
 				design::hint(ui, "nepo-paused");
 			}
+			gallery(ui, &mut p.motion);
 			choices(
 				ui,
 				&mut p.motion,
@@ -610,6 +735,19 @@ mod tests {
 			output.drop_without_applying_deltas();
 		}
 		commands
+	}
+
+	#[test]
+	fn illustrated_gallery_selects_the_right_preview_on_narrow_and_wide_windows() {
+		for width in [282., 360., 708.] {
+			let ctx = egui::Context::default();
+			design::apply(&ctx);
+			let mut selected = Motion::Off;
+			for (mode, label, _) in GALLERY {
+				click_label(&ctx, width, &tr(label), |ui| gallery(ui, &mut selected));
+				assert_eq!(selected, mode);
+			}
+		}
 	}
 
 	#[test]
