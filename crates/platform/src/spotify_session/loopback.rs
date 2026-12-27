@@ -6,7 +6,7 @@ use super::analysis::{Analyzer, Block, RATE};
 use model::studio::Spectrum;
 use std::{
 	mem::{ManuallyDrop, size_of},
-	sync::mpsc,
+	sync::{Arc, mpsc},
 	time::{Duration, Instant},
 };
 use windows::{
@@ -42,73 +42,97 @@ pub(super) enum Source {
 	System,
 }
 
-// The callback owns only a notification channel. No COM interfaces or PCM
-// buffers cross threads. A late completion after a timeout is harmless.
+// The activation operation retains its handler. Keep the process parameters
+// alive with it even when this worker times out before Windows completes.
 #[implement(IActivateAudioInterfaceCompletionHandler)]
-struct Ready(mpsc::Sender<()>);
+struct Ready {
+	send: mpsc::Sender<()>,
+	_player: Option<Arc<AUDIOCLIENT_ACTIVATION_PARAMS>>,
+}
 impl IActivateAudioInterfaceCompletionHandler_Impl for Ready_Impl {
 	fn ActivateCompleted(
 		&self,
 		_: Ref<'_, IActivateAudioInterfaceAsyncOperation>,
 	) -> windows::core::Result<()> {
-		let _ = self.0.send(());
+		let _ = self.send.send(());
 		Ok(())
 	}
 }
 
+fn player_params(pid: u32) -> Arc<AUDIOCLIENT_ACTIVATION_PARAMS> {
+	Arc::new(AUDIOCLIENT_ACTIVATION_PARAMS {
+		ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+		Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+			ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+				TargetProcessId: pid,
+				ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+			},
+		},
+	})
+}
+
+// VT_BLOB normally owns a CoTaskMem allocation. This blob borrows the
+// callback's immutable Arc instead, as in screen/audio_windows.rs. Suppress
+// Drop on the *outer* PROPVARIANT so PropVariantClear cannot free Rust memory.
+fn player_variant(data: &Arc<AUDIOCLIENT_ACTIVATION_PARAMS>) -> ManuallyDrop<PROPVARIANT> {
+	ManuallyDrop::new(PROPVARIANT {
+		Anonymous: PROPVARIANT_0 {
+			Anonymous: ManuallyDrop::new(PROPVARIANT_0_0 {
+				vt: VT_BLOB,
+				Anonymous: PROPVARIANT_0_0_0 {
+					blob: BLOB {
+						cbSize: size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
+						pBlobData: Arc::as_ptr(data).cast_mut().cast(),
+					},
+				},
+				..Default::default()
+			}),
+		},
+	})
+}
+
 fn activate(source: Source) -> Option<IAudioClient> {
-	let (send, recv) = mpsc::channel();
-	let ready: IActivateAudioInterfaceCompletionHandler = Ready(send).into();
-	let mut guid = [0u16; 39];
-	let mut data;
-	let params;
-	// SAFETY: ActivateAudioInterfaceAsync copies the input parameters. The
-	// variant borrows the local activation structure, so it is not cleared
-	// with PropVariantClear. The operation and handler stay alive while waiting.
-	let op = unsafe {
-		match source {
-			Source::Player { pid, fast } => {
-				if pid == 0 || !super::matches_player(fast, &crate::processes::image_path(pid)?) {
-					return None;
-				}
-				data = AUDIOCLIENT_ACTIVATION_PARAMS {
-					ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
-					Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
-						ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
-							TargetProcessId: pid,
-							ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
-						},
-					},
-				};
-				params = PROPVARIANT {
-					Anonymous: PROPVARIANT_0 {
-						Anonymous: ManuallyDrop::new(PROPVARIANT_0_0 {
-							vt: VT_BLOB,
-							Anonymous: PROPVARIANT_0_0_0 {
-								blob: BLOB {
-									cbSize: size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
-									pBlobData: (&raw mut data).cast(),
-								},
-							},
-							..Default::default()
-						}),
-					},
-				};
-				ActivateAudioInterfaceAsync(
-					VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
-					&IAudioClient::IID,
-					Some(&params),
-					&ready,
-				)
+	let player = match source {
+		Source::Player { pid, fast } => {
+			if pid == 0 || !super::matches_player(fast, &crate::processes::image_path(pid)?) {
+				return None;
 			}
-			Source::System => {
-				// The render GUID follows the default output as headsets change.
-				if StringFromGUID2(&DEVINTERFACE_AUDIO_RENDER, &mut guid) == 0 {
-					return None;
-				}
-				ActivateAudioInterfaceAsync(PCWSTR(guid.as_ptr()), &IAudioClient::IID, None, &ready)
-			}
+			Some(player_params(pid))
 		}
+		Source::System => None,
+	};
+	activate_device(player)
+}
+
+fn activate_device(player: Option<Arc<AUDIOCLIENT_ACTIVATION_PARAMS>>) -> Option<IAudioClient> {
+	let mut guid = [0u16; 39];
+	let device = if player.is_some() {
+		VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK
+	} else {
+		// SAFETY: the GUID buffer includes the terminator and remains in scope
+		// through ActivateAudioInterfaceAsync.
+		if unsafe { StringFromGUID2(&DEVINTERFACE_AUDIO_RENDER, &mut guid) } == 0 {
+			return None;
+		}
+		PCWSTR(guid.as_ptr())
+	};
+	let (send, recv) = mpsc::channel();
+	let params = player.as_ref().map(player_variant);
+	let ready: IActivateAudioInterfaceCompletionHandler = Ready {
+		send,
+		_player: player,
+	}
+	.into();
+	// SAFETY: device and the input variant are valid for the call. The
+	// referenced blob is pinned by the completion handler for all paths,
+	// including failed activation and a completion after recv_timeout.
+	let op = unsafe {
+		ActivateAudioInterfaceAsync(
+			device,
+			&IAudioClient::IID,
+			params.as_deref().map(std::ptr::from_ref),
+			&ready,
+		)
 	}
 	.ok()?;
 	recv.recv_timeout(Duration::from_millis(450)).ok()?;
@@ -236,5 +260,66 @@ impl Monitor {
 			self.retry = Some(Instant::now() + Duration::from_secs(15));
 		}
 		result
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[cfg(windows)]
+	#[test]
+	#[ignore = "requires Windows audio activation"]
+	fn process_activation_returns_without_starting_capture() {
+		let _apartment = super::super::Apartment::enter().expect("Windows MTA");
+		// Exercise the native call and cleanup, never Initialize or Start.
+		let client = activate_device(Some(player_params(std::process::id())));
+		match client {
+			Some(_) => println!("WASAPI process activation returned an IAudioClient"),
+			None => println!("WASAPI process activation unavailable, graceful fallback"),
+		}
+	}
+
+	#[test]
+	fn borrowed_blob_survives_worker_timeout_and_is_released_with_callback() {
+		let player = player_params(47);
+		let weak = Arc::downgrade(&player);
+		let late_callback = {
+			let variant = player_variant(&player);
+			assert_eq!(variant.vt(), VT_BLOB);
+			// SAFETY: the discriminant is VT_BLOB and the Arc is still alive.
+			let blob = unsafe { variant.Anonymous.Anonymous.Anonymous.blob };
+			assert_eq!(
+				blob.cbSize as usize,
+				size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>()
+			);
+			assert_eq!(blob.pBlobData, Arc::as_ptr(&player).cast_mut().cast());
+			let (send, recv) = mpsc::channel();
+			let ready: IActivateAudioInterfaceCompletionHandler = Ready {
+				send,
+				_player: Some(player),
+			}
+			.into();
+			drop(recv);
+			ready.clone()
+		};
+		// The local variant, receiver and worker's callback reference are gone.
+		let owner = weak
+			.upgrade()
+			.expect("the operation still owns the process data");
+		assert_eq!(
+			owner.ActivationType,
+			AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK
+		);
+		// SAFETY: process loopback selects the ProcessLoopbackParams union field.
+		let args = unsafe { owner.Anonymous.ProcessLoopbackParams };
+		assert_eq!(args.TargetProcessId, 47);
+		assert_eq!(
+			args.ProcessLoopbackMode,
+			PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE
+		);
+		drop(owner);
+		drop(late_callback);
+		assert!(weak.upgrade().is_none());
 	}
 }

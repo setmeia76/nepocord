@@ -974,6 +974,9 @@ fn resolved_colors(dark: bool, variant: Variant) -> Palette {
 	if ACCESS.get().0 {
 		return contrast_palette(dark);
 	}
+	if crate::ambience::pulse_333_active() {
+		return crate::ambience::pulse_333_palette();
+	}
 	let mut palette = builtin_colors(dark, variant);
 	let mut themed_accent = false;
 	if let Some(palettes) = EXTENSION_THEME.get() {
@@ -993,14 +996,16 @@ pub use crate::ambience::{
 /// Resolve accessibility after any guild override. Never overwrite a saved theme.
 pub fn animate(ctx: &egui::Context, mut p: model::studio::Preferences) {
 	let next = (p.high_contrast, p.reduce_motion);
-	if ACCESS.replace(next) != next {
-		apply(ctx);
-		ctx.request_repaint();
-	}
+	let changed = ACCESS.replace(next) != next;
+	let was_dark = crate::ambience::pulse_333_active();
 	if p.high_contrast || p.reduce_motion {
 		p.motion = model::studio::Motion::Off;
 	}
 	crate::ambience::animate(ctx, p);
+	if changed || was_dark != crate::ambience::pulse_333_active() {
+		apply(ctx);
+		ctx.request_repaint();
+	}
 }
 
 fn contrast_palette(dark: bool) -> Palette {

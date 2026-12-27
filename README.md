@@ -10,11 +10,11 @@ Cliente independente para usar sua conta do Discord no **Windows x64**. A interf
 
 *Capturas da interface renderizada em modo de demonstração com dados fictícios e sem conexão ao Discord.*
 
-## [Nepocord 0.3.7 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.7)
+## [Nepocord 0.3.8 para Windows x64](https://github.com/setmeia76/nepocord/releases/tag/v0.3.8)
 
-**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.7/Nepocord-Rust-0.3.7-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.7/Nepocord-Rust-0.3.7-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.7/SHA256SUMS.txt)
+**[Baixar MSI](https://github.com/setmeia76/nepocord/releases/download/v0.3.8/Nepocord-Rust-0.3.8-Windows-x64.msi)** · [Baixar EXE](https://github.com/setmeia76/nepocord/releases/download/v0.3.8/Nepocord-Rust-0.3.8-Windows-x64-Setup.exe) · [Conferir SHA-256](https://github.com/setmeia76/nepocord/releases/download/v0.3.8/SHA256SUMS.txt)
 
-**Novidades da 0.3.7** — Escolha o tamanho do overlay e compartilhe efeitos Pixel Art, HD ou Minimalista. O tema Pulso agora reage a quatro faixas de frequência. A versão também inclui os seis efeitos de voz e os três cenários da versão de teste anterior.
+**Novidades da 0.3.8** — Corrigimos uma falha de memória que podia fechar o Nepocord quando o Spotify ou o Spotifast começava a tocar no Windows. O novo [Pulso 333](#pulso-e-pulso-333) traz capa monocromática, preto, grafite e detalhes em vermelho escuro. O Pulso original continua disponível.
 
 Para [ver os participantes da chamada enquanto joga](#overlay-de-voz-nos-jogos), ative o overlay nas configurações de atividade.
 
@@ -41,7 +41,7 @@ Confira [como medir o consumo](docs/validacao.md#memória-na-versão-021) no Win
 ## Instalar
 
 1. Para uma instalação nova, prefira o MSI. O EXE oferece um assistente em português. Escolha um único formato. Para mudar de formato, desinstale a versão anterior primeiro.
-2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.7/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.7-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
+2. Compare o SHA-256 com a linha correspondente em [SHA256SUMS.txt](https://github.com/setmeia76/nepocord/releases/download/v0.3.8/SHA256SUMS.txt). No PowerShell, use `Get-FileHash .\Nepocord-Rust-0.3.8-Windows-x64.msi -Algorithm SHA256`. Os instaladores não têm assinatura Authenticode. O Windows pode exibir um aviso de editor desconhecido.
 3. Encerre outras instâncias do Nepocord e execute o instalador. Ele instala apenas para o usuário atual em `%LOCALAPPDATA%\Programs\Nepocord Rust Edition` e cria um atalho no menu Iniciar.
 4. Abra o Nepocord e escolha o método de login. A interface de conversa roda nativamente. Uma janela temporária do sistema pode ser necessária para login ou verificação, incluindo CAPTCHA. Mantenha o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) instalado.
 
@@ -65,9 +65,20 @@ Em **Configurações → Aparência**, escolha entre dez paletas. **Nepocord** t
 
 Em **Aparência → Temas animados**, experimente **Maré Lunar**, **Céu Polar** e **Horizonte Neon**. O app desenha os três cenários sem baixar vídeos. Os antigos gradientes Aurora, Pôr do sol e Prisma foram descontinuados. Quem usava um desses gradientes começa em **Estático** e mantém as outras preferências. A paleta de cores Aurora continua disponível. As animações pausam sem foco. Alto contraste e redução de movimento suspendem os fundos animados sem apagar a escolha.
 
-### Pulso 2.0
+### Pulso e Pulso 333
 
 Em **Atividade e jogos**, ative **Identificar Spotifast e Spotify**. Inicie a reprodução no aplicativo para Windows e escolha **Pulso** em **Aparência → Temas animados**. O fundo muda de cor a cada álbum. A capa fica em um quadrado no centro da conversa. Se o Windows não fornecer a imagem, aparece um disco.
+
+Em **Pulso 333**, a capa fica em preto e branco e os graves movimentam a moldura vermelha. A conversão acontece quando a capa chega, fora da renderização. Ao trocar de tema, as cores anteriores da interface voltam. Os dois modos respeitam as opções de alto contraste e redução de movimento.
+
+![Pulso 333 em uma conversa de demonstração com capa fictícia e níveis de áudio simulados](https://raw.githubusercontent.com/setmeia76/nepocord/v0.3.8/docs/pulso-333.png)
+
+**Se o aplicativo fechar ao abrir**, encerre o Nepocord, inclusive na bandeja. Na instalação padrão, pressione **Win + R** e execute o comando abaixo. Ele desativa o Pulso ou o Pulso 333 salvo e mantém as outras preferências. Você pode reativar o tema em Aparência.
+
+```text
+"%LOCALAPPDATA%\Programs\Nepocord Rust Edition\nepocord.exe" --sem-pulso
+```
+
 
 | Faixa de áudio | Efeito |
 | --- | --- |

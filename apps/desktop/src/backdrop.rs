@@ -6,6 +6,17 @@ use openh264::{decoder::Decoder, formats::YUVSource};
 use std::time::{Duration, Instant};
 use tokio::{runtime::Runtime, sync::oneshot};
 
+/// Run before creating the first audio worker. A write failure must not prevent
+/// recovery for this launch. No preferences are written on normal launches.
+pub(super) fn recover(store: &local_store::LocalStore, saved: &mut local_store::AppPreferences) {
+	if saved.studio.motion.is_pulse() {
+		saved.studio.motion = Motion::Off;
+		if store.save_app_preferences(saved).is_err() {
+			eprintln!("Could not persist the music theme reset.");
+		}
+	}
+}
+
 fn stream(mode: Motion) -> Option<&'static [u8]> {
 	match mode {
 		Motion::Giorno => Some(include_bytes!("../../../assets/ambience/giorno.h264")),
@@ -153,7 +164,7 @@ impl Backdrop {
 			&& p.intensity > 0
 			&& !p.high_contrast
 			&& !p.reduce_motion
-			&& (p.motion != Motion::Pulse || p.pulse_enabled())
+			&& (!p.motion.is_pulse() || p.pulse_enabled())
 		{
 			p.motion
 		} else {
@@ -178,7 +189,7 @@ impl Backdrop {
 		}
 		#[cfg(target_os = "windows")]
 		let (level, spectrum) =
-			if mode == Motion::Pulse && (p.local_apps || p.pulse_system_audio) && visible {
+			if mode.is_pulse() && (p.local_apps || p.pulse_system_audio) && visible {
 				if self.music.as_ref().is_some_and(|feed| !feed.matches(p)) {
 					// Release the prior source and its artwork before enabling a new one.
 					self.music = None;
@@ -204,14 +215,20 @@ impl Backdrop {
 			} else {
 				self.music = None;
 				self.colors = None;
-				if mode == Motion::Pulse {
+				if mode.is_pulse() {
 					self.texture = None;
 				}
 				(0., None)
 			};
 		#[cfg(target_os = "windows")]
-		if mode == Motion::Pulse {
-			ui::design::set_music_backdrop(self.texture.as_ref(), level, self.colors, spectrum);
+		if mode.is_pulse() {
+			ui::design::set_music_backdrop(
+				mode,
+				self.texture.as_ref(),
+				level,
+				self.colors,
+				spectrum,
+			);
 			return;
 		}
 		ui::design::set_backdrop_media(mode, self.texture.as_ref(), 0.);
@@ -264,7 +281,7 @@ mod music {
 	}
 
 	pub(super) struct Feed {
-		source: (bool, bool, Quality),
+		source: (bool, bool, Quality, Motion),
 		// No update, clear previous art, or replace with the new track.
 		cover: Mutex<Option<Option<Artwork>>>,
 		signal: Mutex<Signal>,
@@ -277,8 +294,8 @@ mod music {
 				signal: Mutex::default(),
 			}
 		}
-		fn source(p: Preferences) -> (bool, bool, Quality) {
-			(p.local_apps, p.pulse_system_audio, p.quality())
+		fn source(p: Preferences) -> (bool, bool, Quality, Motion) {
+			(p.local_apps, p.pulse_system_audio, p.quality(), p.motion)
 		}
 		pub(super) fn matches(&self, p: Preferences) -> bool {
 			self.source == Self::source(p)
@@ -320,6 +337,24 @@ mod music {
 		Some(ColorImage::from_rgb([edge as usize; 2], &rgb))
 	}
 
+	// Apply the print treatment once per track, before uploading a single texture.
+	pub(super) fn prepare(mut image: ColorImage, mode: Motion) -> Artwork {
+		if mode == Motion::Pulse333 {
+			for pixel in image.pixels_mut() {
+				let y = (54 * u32::from(pixel.r())
+					+ 183 * u32::from(pixel.g())
+					+ 19 * u32::from(pixel.b())
+					+ 128)
+					>> 8;
+				// Soft black floor and subdued highlights preserve chat contrast.
+				let v = (((y as i32 - 16) * 215 / 222) + 9).clamp(9, 224) as u8;
+				*pixel = egui::Color32::from_gray(v);
+			}
+		}
+		let colors = ui::design::album_palette(&image);
+		(image, colors)
+	}
+
 	pub(super) fn start(runtime: &Runtime, ctx: egui::Context, p: Preferences) -> Arc<Feed> {
 		let feed = Arc::new(Feed::new(p));
 		let retain = match p.quality() {
@@ -336,10 +371,9 @@ mod music {
 				|bytes| {
 					let stopped = bytes.is_none();
 					// Extract colors once on the decoder worker, never in the render loop.
-					let cover = bytes.and_then(thumbnail).map(|image| {
-						let colors = ui::design::album_palette(&image);
-						(image, colors)
-					});
+					let cover = bytes
+						.and_then(thumbnail)
+						.map(|image| prepare(image, p.motion));
 					if let Some(target) = weak.upgrade() {
 						*target.cover.lock().unwrap() = Some(cover);
 						if stopped && !p.pulse_system_audio {
@@ -384,6 +418,26 @@ mod tests {
 	}
 
 	#[test]
+	fn recovery_persists_only_a_music_theme_reset() {
+		let store = local_store::LocalStore::open(std::path::Path::new(":memory:")).unwrap();
+		for motion in [Motion::Pulse, Motion::Pulse333, Motion::Giorno] {
+			let mut saved = local_store::AppPreferences::default();
+			saved.studio.motion = motion;
+			saved.studio.intensity = 43;
+			saved.studio.pulse_particles = false;
+			store.save_app_preferences(&saved).unwrap();
+			let mut read = store.app_preferences().unwrap();
+			assert_eq!(read, saved);
+			recover(&store, &mut read);
+			if motion != Motion::Giorno {
+				saved.studio.motion = Motion::Off;
+			}
+			assert_eq!(read, saved);
+			assert_eq!(store.app_preferences().unwrap(), saved);
+		}
+	}
+
+	#[test]
 	fn bundled_loops_decode_through_wraparound() {
 		for mode in [Motion::Giorno, Motion::Meimei, Motion::Signalis] {
 			let mut film = Film::new(mode).unwrap();
@@ -401,6 +455,32 @@ mod tests {
 			assert_eq!(film.index, 3);
 		}
 	}
+	#[cfg(target_os = "windows")]
+	#[test]
+	fn pulse_333_is_monochrome_and_cannot_reuse_a_color_feed() {
+		let mut original = ColorImage::filled([2, 2], egui::Color32::RED);
+		original.pixels_mut()[1] = egui::Color32::WHITE;
+		original.pixels_mut()[2] = egui::Color32::BLACK;
+		assert_eq!(music::prepare(original.clone(), Motion::Pulse).0, original);
+		let dark = music::prepare(original, Motion::Pulse333).0;
+		assert!(
+			dark.pixels()
+				.iter()
+				.all(|p| p.r() == p.g() && p.g() == p.b())
+		);
+		assert!(
+			dark.pixels()[1].r() > dark.pixels()[0].r()
+				&& dark.pixels()[0].r() > dark.pixels()[2].r()
+		);
+		let mut p = Preferences {
+			motion: Motion::Pulse,
+			..Default::default()
+		};
+		let feed = music::Feed::new(p);
+		p.motion = Motion::Pulse333;
+		assert!(!feed.matches(p));
+	}
+
 	#[cfg(target_os = "windows")]
 	#[test]
 	fn music_cover_and_colors_are_released_together() {

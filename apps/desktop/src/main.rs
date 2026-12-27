@@ -528,7 +528,12 @@ fn main() -> eframe::Result {
 	// The storage worker takes over this connection, so a launch opens the store only once.
 	let store = (!demo).then(local_store::LocalStore::open_default);
 	let preferences = match &store {
-		Some(Ok(store)) => store.app_preferences(),
+		Some(Ok(store)) => store.app_preferences().map(|mut saved| {
+			if std::env::args_os().skip(1).any(|arg| arg == "--sem-pulso") {
+				backdrop::recover(store, &mut saved);
+			}
+			saved
+		}),
 		Some(Err(error)) => Err(*error),
 		None => Ok(local_store::AppPreferences::default()),
 	};
@@ -6942,7 +6947,11 @@ impl eframe::App for Desktop {
 					.filter(|path| path.is_absolute())
 					.unwrap_or(executable);
 				std::process::Command::new(executable)
-					.args(std::env::args_os().skip(1))
+					.args(
+						std::env::args_os()
+							.skip(1)
+							.filter(|arg| arg != "--sem-pulso"),
+					)
 					.spawn()
 			});
 			if launched.is_err() {

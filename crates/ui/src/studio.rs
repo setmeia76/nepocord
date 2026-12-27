@@ -61,7 +61,14 @@ fn pulse_controls(ui: &mut egui::Ui, p: &mut Preferences) {
 		Some("pulse-system-help"),
 		&mut p.pulse_system_audio,
 	);
-	design::hint(ui, "studio-pulse-help");
+	design::hint(
+		ui,
+		if p.motion == Motion::Pulse333 {
+			"studio-pulse333-help"
+		} else {
+			"studio-pulse-help"
+		},
+	);
 	if !p.pulse_enabled() || p.reduce_motion || p.high_contrast || p.intensity == 0 {
 		design::hint(ui, "pulse-idle");
 	} else if !p.local_apps && !p.pulse_system_audio {
@@ -189,6 +196,7 @@ impl MessagingUi {
 					(Motion::Giorno, "studio-giorno"),
 					(Motion::Meimei, "studio-meimei"),
 					(Motion::Pulse, "studio-pulse"),
+					(Motion::Pulse333, "studio-pulse333"),
 					(Motion::MoonTide, "studio-moon-tide"),
 					(Motion::PolarSky, "studio-polar-sky"),
 					(Motion::NeonHorizon, "studio-neon-horizon"),
@@ -202,7 +210,7 @@ impl MessagingUi {
 				}
 				quality_controls(ui, p);
 			}
-			if p.motion == Motion::Pulse {
+			if p.motion.is_pulse() {
 				pulse_controls(ui, p);
 			}
 			if p.motion == Motion::Dio {

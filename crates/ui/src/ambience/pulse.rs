@@ -252,6 +252,31 @@ impl Response {
 	}
 }
 
+/// A temporary palette for both surfaces and opaque controls. Keep the
+/// underlying theme intact, including any extension settings.
+pub(super) fn dark_palette() -> crate::design::Palette {
+	let mut p = crate::design::builtin_colors(true, crate::design::Variant::Eclipse);
+	p.base = Color32::from_gray(6);
+	p.sidebar = Color32::from_gray(14);
+	p.chat = Color32::from_gray(18);
+	p.canvas = p.chat;
+	p.surface = p.sidebar;
+	p.raised = Color32::from_gray(30);
+	p.hover = Color32::from_gray(41);
+	p.selected = Color32::from_rgb(64, 23, 30);
+	p.border = Color32::from_gray(56);
+	p.text_strong = Color32::from_gray(250);
+	p.text = Color32::from_gray(230);
+	p.muted = Color32::from_gray(172);
+	p.link = Color32::from_rgb(249, 153, 161);
+	p.accent = Color32::from_rgb(157, 26, 43);
+	p.accent_text = Color32::WHITE;
+	p.mention_bg = Color32::from_rgb(77, 25, 32);
+	p.mention_text = Color32::from_rgb(255, 196, 202);
+	p.backdrop = None;
+	p
+}
+
 fn sleeve(rect: Rect) -> Rect {
 	let inset = (rect.width() - 720.).clamp(0., 300.);
 	let side = (rect.height() * 0.33).min((rect.width() - inset) * 0.44);
@@ -259,14 +284,18 @@ fn sleeve(rect: Rect) -> Rect {
 	Rect::from_center_size(center, Vec2::splat(side))
 }
 
-fn sky(rect: Rect, art: Rect, phase: f32, colors: [Color32; 2], level: f32) -> Mesh {
+fn sky(rect: Rect, art: Rect, phase: f32, colors: [Color32; 2], level: f32, dark: bool) -> Mesh {
 	let mut mesh = Mesh::default();
 	mesh.reserve_vertices(17 * 11);
 	mesh.reserve_triangles(16 * 10 * 2);
-	let base = Color32::from_rgb(8, 8, 18);
+	let base = if dark {
+		Color32::from_gray(3)
+	} else {
+		Color32::from_rgb(8, 8, 18)
+	};
 	let [a, b] = colors;
-	let night = mix(base, a, 0.16);
-	let dusk = mix(base, b, 0.19);
+	let night = mix(base, a, if dark { 0.02 } else { 0.16 });
+	let dusk = mix(base, b, if dark { 0.1 } else { 0.19 });
 	// The two light pools breathe outward on sub-bass. Keep sky opacity
 	// bounded even with solid white or highly saturated artwork.
 	let orbit = Vec2::angled(phase) * (0.49 + 0.5 * level);
@@ -487,10 +516,18 @@ fn particles(
 	mesh
 }
 
-fn record(painter: &Painter, art: Rect, phase: f32, colors: [Color32; 3]) {
+fn record(painter: &Painter, art: Rect, phase: f32, colors: [Color32; 3], dark: bool) {
 	let r = art.width() * 0.48;
 	let center = art.center();
-	painter.circle_filled(center, r, Color32::from_rgb(13, 13, 24));
+	painter.circle_filled(
+		center,
+		r,
+		if dark {
+			Color32::from_gray(12)
+		} else {
+			Color32::from_rgb(13, 13, 24)
+		},
+	);
 	for band in [0.49, 0.56, 0.65, 0.73, 0.76, 0.81, 0.86, 0.95, 1.] {
 		painter.circle_stroke(
 			center,
@@ -499,12 +536,48 @@ fn record(painter: &Painter, art: Rect, phase: f32, colors: [Color32; 3]) {
 		);
 	}
 	painter.circle_filled(center, r * 0.37, mix(colors[0], colors[1], 0.38));
-	painter.circle_filled(center, r * 0.065, Color32::from_rgb(25, 12, 54));
+	painter.circle_filled(
+		center,
+		r * 0.065,
+		if dark {
+			Color32::BLACK
+		} else {
+			Color32::from_rgb(25, 12, 54)
+		},
+	);
 	painter.circle_filled(
 		center + Vec2::angled(phase * 2.) * r * 0.22,
 		r * 0.037,
 		colors[2],
 	);
+}
+
+// Registration marks and a small vector 333 imprint. No extra textures,
+// fonts or timers. The marks move with the kick, independently of the sleeve.
+fn imprint(painter: &Painter, art: Rect, bass: Band) {
+	if art.width() < 80. {
+		return;
+	}
+	let frame = art.expand(4. + bass.attack * 5.);
+	let len = art.width() * 0.085;
+	let red = Stroke::new(1.6, Color32::from_rgb(202, 36, 54));
+	for (corner, x, y) in [
+		(frame.left_top(), 1., 1.),
+		(frame.left_bottom(), 1., -1.),
+		(frame.right_top(), -1., 1.),
+		(frame.right_bottom(), -1., -1.),
+	] {
+		painter.line_segment([corner, corner + vec2(x * len, 0.)], red);
+		painter.line_segment([corner, corner + vec2(0., y * len)], red);
+	}
+	let u = (art.width() * 0.013).clamp(1.4, 4.);
+	for i in [-1., 0., 1.] {
+		let anchor = frame.center_bottom() + vec2((i * 3. - 1.) * u, 2. * u);
+		for y in [0., 1.5, 3.] {
+			painter.line_segment([anchor + vec2(0., y * u), anchor + vec2(2., y) * u], red);
+		}
+		painter.line_segment([anchor + vec2(2., 0.) * u, anchor + vec2(2., 3.) * u], red);
+	}
 }
 
 fn pulsing_cover(art: Rect, bass: Band) -> Rect {
@@ -518,12 +591,25 @@ pub(super) fn paint(ctx: &Context, rect: Rect, frame: super::Frame, cover: Optio
 	let layers = frame.layers;
 	let response = &frame.pulse;
 	let art = sleeve(rect);
-	let tones = response.palette();
-	let colors = [
-		mix(tones[0], Color32::WHITE, 0.36),
-		mix(tones[1], Color32::WHITE, 0.32),
-		mix(mix(tones[0], tones[1], 0.45), Color32::WHITE, 0.76),
-	];
+	let dark = frame.mode == model::studio::Motion::Pulse333;
+	let tones = if dark {
+		[Color32::from_rgb(141, 10, 28), Color32::from_gray(52)]
+	} else {
+		response.palette()
+	};
+	let colors = if dark {
+		[
+			Color32::from_rgb(191, 26, 44),
+			Color32::from_rgb(120, 10, 25),
+			Color32::from_rgb(202, 174, 176),
+		]
+	} else {
+		[
+			mix(tones[0], Color32::WHITE, 0.36),
+			mix(tones[1], Color32::WHITE, 0.32),
+			mix(mix(tones[0], tones[1], 0.45), Color32::WHITE, 0.76),
+		]
+	};
 	if layers.background {
 		painter.add(Shape::mesh(sky(
 			rect,
@@ -531,6 +617,7 @@ pub(super) fn paint(ctx: &Context, rect: Rect, frame: super::Frame, cover: Optio
 			phase,
 			tones,
 			response.sub.level,
+			dark,
 		)));
 	} else {
 		let theme =
@@ -573,23 +660,32 @@ pub(super) fn paint(ctx: &Context, rect: Rect, frame: super::Frame, cover: Optio
 		let art = pulsing_cover(art, response.bass);
 		if let Some(id) = cover {
 			let uv = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
-			for i in [3., 2., 1.] {
-				painter.rect_filled(
-					art.expand(i * (4. + response.bass.attack * 3.)),
-					15,
-					colors[1].gamma_multiply(0.052),
+			if dark {
+				painter.add(
+					egui::epaint::RectShape::filled(art, 1, Color32::from_gray(212))
+						.with_texture(id, uv),
+				);
+				imprint(&painter, art, response.bass);
+			} else {
+				for i in [3., 2., 1.] {
+					painter.rect_filled(
+						art.expand(i * (4. + response.bass.attack * 3.)),
+						15,
+						colors[1].gamma_multiply(0.052),
+					);
+				}
+				painter.add(
+					egui::epaint::RectShape::filled(art, 10, Color32::WHITE).with_texture(id, uv),
+				);
+				painter.rect_stroke(
+					art,
+					10,
+					Stroke::new(1.5, colors[2].gamma_multiply(0.6)),
+					StrokeKind::Inside,
 				);
 			}
-			painter
-				.add(egui::epaint::RectShape::filled(art, 10, Color32::WHITE).with_texture(id, uv));
-			painter.rect_stroke(
-				art,
-				10,
-				Stroke::new(1.5, colors[2].gamma_multiply(0.6)),
-				StrokeKind::Inside,
-			);
 		} else {
-			record(&painter, art, phase, colors);
+			record(&painter, art, phase, colors, dark);
 		}
 	}
 	super::shade_for_ink(ctx, &background, rect, frame.strength);
@@ -646,7 +742,7 @@ mod tests {
 		assert!(loud.calc_bounds().height() > quiet.calc_bounds().height());
 		assert!(eco.vertices.len() < loud.vertices.len() / 2);
 		let art = sleeve(rect);
-		assert!(sky(rect, art, 0., DEFAULT, 1.).is_valid());
+		assert!(sky(rect, art, 0., DEFAULT, 1., false).is_valid());
 		let mut response = Response::default();
 		let idle = orbit(art, 0., &response, colors, Quality::Balanced);
 		response.tick(None, 1., None, 0.1);

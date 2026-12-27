@@ -106,10 +106,10 @@ impl Frame {
 				return;
 			}
 		}
-		if self.mode == Motion::Pulse {
+		if self.mode.is_pulse() {
 			self.layers = pulse::Layers::from(p);
 			let media = MEDIA.get();
-			if media.motion == Motion::Pulse && visible {
+			if media.motion == self.mode && visible {
 				self.pulse
 					.tick(media.colors, media.level, media.spectrum, dt as f32);
 			} else {
@@ -128,10 +128,7 @@ pub fn animate(ctx: &Context, p: Preferences) {
 			d.remove::<bool>(preview_key());
 		});
 	}
-	if p.motion == Motion::Off
-		|| p.intensity == 0
-		|| (p.motion == Motion::Pulse && !p.pulse_enabled())
-	{
+	if p.motion == Motion::Off || p.intensity == 0 || (p.motion.is_pulse() && !p.pulse_enabled()) {
 		CURRENT.set(Frame::default());
 		return;
 	}
@@ -154,17 +151,15 @@ pub fn animate(ctx: &Context, p: Preferences) {
 	if let Some(end) = f.stop_until {
 		ctx.request_repaint_after(std::time::Duration::from_secs_f64((end - time).max(0.001)));
 	} else if visible && !p.motion.is_clip() {
-		ctx.request_repaint_after(std::time::Duration::from_millis(
-			if p.motion == Motion::Pulse {
-				f.layers.interval(&f.pulse)
-			} else if p.economy && p.motion == Motion::Dio {
-				200
-			} else if p.economy {
-				100
-			} else {
-				40
-			},
-		));
+		ctx.request_repaint_after(std::time::Duration::from_millis(if p.motion.is_pulse() {
+			f.layers.interval(&f.pulse)
+		} else if p.economy && p.motion == Motion::Dio {
+			200
+		} else if p.economy {
+			100
+		} else {
+			40
+		}));
 	}
 }
 
@@ -331,11 +326,19 @@ pub(super) fn paint_dio(ctx: &Context, rect: Rect) -> bool {
 	}
 	true
 }
+pub(super) fn pulse_333_active() -> bool {
+	CURRENT.get().mode == Motion::Pulse333
+}
+pub(super) fn pulse_333_palette() -> crate::design::Palette {
+	pulse::dark_palette()
+}
+
 pub(super) fn reveal(p: &mut crate::design::Palette) {
 	let frame = CURRENT.get();
 	if frame.mode == Motion::Off {
 		return;
 	}
+
 	let factor = if frame.mode == Motion::Dio {
 		1. - 0.72 * frame.strength.sqrt()
 	} else {
@@ -374,13 +377,14 @@ pub fn set_backdrop_media(motion: Motion, texture: Option<&egui::TextureHandle>,
 }
 
 pub fn set_music_backdrop(
+	motion: Motion,
 	texture: Option<&egui::TextureHandle>,
 	level: f32,
 	colors: Option<[Color32; 2]>,
 	spectrum: Option<Spectrum>,
 ) {
 	MEDIA.set(Media {
-		motion: Motion::Pulse,
+		motion,
 		texture: texture.map(|t| (t.id(), t.resolution_vec2())),
 		level: level.clamp(0., 1.),
 		colors: colors.filter(|_| texture.is_some()),
@@ -391,7 +395,7 @@ pub fn set_music_backdrop(
 /// True for live frequency measurements, including a legitimately silent output.
 pub fn music_spectrum_active() -> bool {
 	let media = MEDIA.get();
-	media.motion == Motion::Pulse && media.spectrum.is_some()
+	media.motion.is_pulse() && media.spectrum.is_some()
 }
 
 fn background_painter(ctx: &Context, rect: Rect) -> egui::Painter {
@@ -425,10 +429,10 @@ pub(super) fn paint_media(ctx: &Context, rect: Rect) -> bool {
 	if media.motion != frame.mode {
 		media = Media::default();
 	}
-	if rect.width() < 1. || rect.height() < 1. {
+	if !rect.is_finite() || rect.width() < 1. || rect.height() < 1. {
 		return false;
 	}
-	if frame.mode == Motion::Pulse {
+	if frame.mode.is_pulse() {
 		pulse::paint(ctx, rect, frame, media.texture.map(|v| v.0));
 		return true;
 	}
@@ -547,19 +551,87 @@ mod tests {
 			..Default::default()
 		};
 		let out = ctx.run_ui(Default::default(), |_| {
-			set_music_backdrop(None, 0., None, Some(Spectrum::default()));
+			set_music_backdrop(Motion::Pulse, None, 0., None, Some(Spectrum::default()));
 			assert!(music_spectrum_active());
 			animate(&ctx, prefs);
 			assert!(!enabled());
 			prefs.pulse_waves = true;
 			animate(&ctx, prefs);
 			assert!(enabled());
-			set_music_backdrop(None, 0.7, None, None);
+			set_music_backdrop(Motion::Pulse, None, 0.7, None, None);
 			assert!(!music_spectrum_active());
 			set_backdrop_media(Motion::Off, None, 0.);
 			animate(&ctx, Preferences::default());
 		});
 		out.drop_without_applying_deltas();
+	}
+
+	#[test]
+	fn pulse_start_switch_and_stop_render_only_matching_art() {
+		let ctx = Context::default();
+		let original = crate::design::control_colors(false, crate::design::variant());
+		let tex = ctx.load_texture(
+			"album",
+			egui::ColorImage::filled([4, 4], Color32::from_gray(140)),
+			Default::default(),
+		);
+		for (mode, source, size) in [
+			(Motion::Pulse, Motion::Pulse, vec2(1280., 720.)),
+			(Motion::Pulse333, Motion::Pulse, vec2(320., 440.)),
+			(Motion::Pulse333, Motion::Pulse333, vec2(1440., 900.)),
+			(Motion::Pulse, Motion::Pulse333, vec2(1280., 720.)),
+		] {
+			let rect = Rect::from_min_size(egui::Pos2::ZERO, size);
+			let pulse = Spectrum {
+				sub: 1.,
+				bass: 1.,
+				mid: 0.6,
+				high: 0.8,
+			};
+			set_music_backdrop(source, Some(&tex), 1., Some([Color32::RED; 2]), Some(pulse));
+			let mut out = ctx.run_ui(
+				egui::RawInput {
+					screen_rect: Some(rect),
+					focused: true,
+					..Default::default()
+				},
+				|_| {
+					animate(
+						&ctx,
+						Preferences {
+							motion: mode,
+							intensity: 100,
+							..Default::default()
+						},
+					);
+					let p = crate::design::control_colors(false, crate::design::variant());
+					if mode == Motion::Pulse333 {
+						assert_eq!(p.chat, Color32::from_gray(18));
+						assert!(p.accent.r() > p.accent.b() * 2);
+					} else {
+						assert_eq!(p.chat, original.chat);
+					}
+					assert!(paint_media(&ctx, rect));
+					assert!(!paint_media(&ctx, Rect::EVERYTHING));
+				},
+			);
+			let shapes = std::mem::take(&mut out.shapes);
+			let scale = out.pixels_per_point;
+			out.drop_without_applying_deltas();
+			let prim = ctx.tessellate(shapes, scale);
+			assert!(!prim.is_empty());
+			let mut has_art = false;
+			for item in prim {
+				if let egui::epaint::Primitive::Mesh(m) = item.primitive {
+					assert!(m.is_valid() && m.vertices.iter().all(|v| v.pos.is_finite()));
+					has_art |= m.texture_id == tex.id();
+				}
+			}
+			assert_eq!(has_art, mode == source);
+		}
+		set_backdrop_media(Motion::Off, None, 0.);
+		animate(&ctx, Preferences::default());
+		assert!(!pulse_333_active());
 	}
 
 	#[test]

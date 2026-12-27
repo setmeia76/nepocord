@@ -75,8 +75,12 @@ pub enum Motion {
 	MoonTide,
 	PolarSky,
 	NeonHorizon,
+	Pulse333,
 }
 impl Motion {
+	pub fn is_pulse(self) -> bool {
+		matches!(self, Self::Pulse | Self::Pulse333)
+	}
 	pub fn is_clip(self) -> bool {
 		matches!(self, Self::Signalis | Self::Giorno | Self::Meimei)
 	}
